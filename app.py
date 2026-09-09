@@ -34,7 +34,9 @@ def _motel_week_start(today: date) -> date:
 def _room_select_options_filtered():
     rooms = []
     for n in range(1, 14):
-        if 4 <= n <= 13:
+        # Keep in sync with src/lib/checkins/rooms.ts isExcludedFromNewCheckin
+        # 4–9 and 12–13 do not exist on site; 10 and 11 are selectable.
+        if (4 <= n <= 9) or (12 <= n <= 13):
             continue
         rooms.append(n)
     rooms.extend(['14A', '14B', '15A', '15B'])

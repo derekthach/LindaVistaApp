@@ -25,7 +25,8 @@ function isExcludedFromNewCheckin(room: number | string): boolean {
   if (/^\d+[A-Za-z]/.test(s)) return false;
   const n = typeof room === 'number' ? room : Number(s);
   if (Number.isNaN(n) || !Number.isInteger(n)) return false;
-  if (n >= 4 && n <= 13) return true;
+  // 4–9 and 12–13 do not exist on site; 10 and 11 are selectable motel rooms.
+  if ((n >= 4 && n <= 9) || (n >= 12 && n <= 13)) return true;
   if (n >= 30 && n <= 37) return true;
   if (n === 39 || n === 49 || n === 50) return true;
   return false;

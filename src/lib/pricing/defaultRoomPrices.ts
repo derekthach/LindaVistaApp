@@ -12,6 +12,8 @@ export const DEFAULT_ROOM_PRICE_CENTS: Readonly<Record<string, number>> = Object
   '2': 6500,
   '3': 6500,
   '38': 6500,
+  '10': 5000,
+  '11': 5000,
   '41': 5000,
   '42': 5000,
   '43': 5000,

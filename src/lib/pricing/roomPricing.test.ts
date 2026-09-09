@@ -22,7 +22,7 @@ describe('defaultRoomPrices', () => {
     const { missing, extra } = assertDefaultRoomPricesCoverCatalog();
     expect(missing).toEqual([]);
     expect(extra).toEqual([]);
-    expect(PRICING_ROOM_IDS).toHaveLength(31);
+    expect(PRICING_ROOM_IDS).toHaveLength(33);
     expect(Object.values(DEFAULT_ROOM_PRICE_CENTS).includes(3300)).toBe(false);
   });
 
@@ -31,7 +31,7 @@ describe('defaultRoomPrices', () => {
     for (const id of ['1', '2', '3', '38']) {
       expect(DEFAULT_ROOM_PRICE_CENTS[id]).toBe(6500);
     }
-    for (const id of ['41', '42', '43', '44', '45', '46', '47', '48']) {
+    for (const id of ['10', '11', '41', '42', '43', '44', '45', '46', '47', '48']) {
       expect(DEFAULT_ROOM_PRICE_CENTS[id]).toBe(5000);
     }
     for (const id of ['14A', '14B', '15A', '15B']) {
@@ -52,7 +52,18 @@ describe('groupRoomsByPrice', () => {
     expect(groups.map((g) => g.priceCents)).toEqual([8000, 6500, 5000, 4300, 3500, 2800]);
     expect(groups[0].roomIds).toEqual(['40']);
     expect(groups[1].roomIds).toEqual(['1', '2', '3', '38']);
-    expect(groups[2].roomIds).toEqual(['41', '42', '43', '44', '45', '46', '47', '48']);
+    expect(groups[2].roomIds).toEqual([
+      '10',
+      '11',
+      '41',
+      '42',
+      '43',
+      '44',
+      '45',
+      '46',
+      '47',
+      '48',
+    ]);
     expect(groups[3].roomIds).toEqual(['14A', '14B', '15A', '15B']);
   });
 
@@ -62,6 +73,8 @@ describe('groupRoomsByPrice', () => {
     const groups = groupRoomsByPrice(prices);
     expect(groups.find((g) => g.priceCents === 6000)?.roomIds).toEqual(['41']);
     expect(groups.find((g) => g.priceCents === 5000)?.roomIds).toEqual([
+      '10',
+      '11',
       '42',
       '43',
       '44',
@@ -75,8 +88,18 @@ describe('groupRoomsByPrice', () => {
 
 describe('sortRoomIds / compareRoomIds', () => {
   it('uses natural order not lexicographic', () => {
-    expect(sortRoomIds(['14A', '2', '1', '3', '14B'])).toEqual(['1', '2', '3', '14A', '14B']);
+    expect(sortRoomIds(['14A', '2', '1', '3', '14B', '11', '10'])).toEqual([
+      '1',
+      '2',
+      '3',
+      '10',
+      '11',
+      '14A',
+      '14B',
+    ]);
     expect(compareRoomIds('2', '14A')).toBeLessThan(0);
+    expect(compareRoomIds('10', '11')).toBeLessThan(0);
+    expect(compareRoomIds('3', '10')).toBeLessThan(0);
   });
 });
 
@@ -102,7 +125,7 @@ describe('draft group + individual interaction', () => {
       fromCents: 5000,
       toCents: 6000,
     });
-    for (const id of ['42', '43', '44', '45', '46', '47', '48']) {
+    for (const id of ['10', '11', '42', '43', '44', '45', '46', '47', '48']) {
       expect(pending.find((c) => c.roomId === id)).toEqual({
         roomId: id,
         fromCents: 5000,
