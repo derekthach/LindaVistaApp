@@ -39,6 +39,11 @@ import type { ViewCheckinsRangeOverview } from '@/lib/server/viewCheckinsRangeOv
 import PaymentMethodTags from '@/components/checkins/PaymentMethodTags';
 import AdvancedFiltersModal from '@/components/checkins/AdvancedFiltersModal';
 import {
+  resolveEffectiveAssignedShift,
+  type AssignedShift,
+} from '@/lib/shifts/assignedShift';
+import { shiftLabelKey } from '@/components/checkins/ShiftSelect';
+import {
   EMPTY_ADVANCED_FILTERS,
   appendAdvancedFiltersToSearchParams,
   clearOneAdvancedFilter,
@@ -145,6 +150,39 @@ function formatISODateLabel(iso: string, locale: 'en' | 'es'): string {
   return dt.setLocale(locale === 'es' ? 'es' : 'en').toFormat('cccc, MMMM d, yyyy');
 }
 
+function formatTableDate(iso: string | undefined): string {
+  const raw = (iso ?? '').trim();
+  if (!raw) return '—';
+  const dt = DateTime.fromISO(raw, { zone: ZONE });
+  if (!dt.isValid) return raw;
+  return dt.toFormat('MM/dd/yyyy');
+}
+
+function shiftShortLabelKey(shift: AssignedShift): TranslationKey {
+  if (shift === 1) return 'shift_1_short';
+  if (shift === 2) return 'shift_2_short';
+  return 'shift_3_short';
+}
+
+const ADMIN_TABLE_CELL_PADDING = '8px 8px';
+
+function AdminCheckinsColGroup() {
+  return (
+    <colgroup>
+      <col style={{ width: '8%' }} />
+      <col style={{ width: '10%' }} />
+      <col style={{ width: '8%' }} />
+      <col style={{ width: '11%' }} />
+      <col style={{ width: '12%' }} />
+      <col style={{ width: '9%' }} />
+      <col style={{ width: '14%' }} />
+      <col style={{ width: '12%' }} />
+      <col style={{ width: '8%' }} />
+      <col style={{ width: '112px' }} />
+    </colgroup>
+  );
+}
+
 function roomCell(checkin: CheckIn, t: (key: TranslationKey) => string): string | number {
   if (checkin.checkInType === 'food' || checkin.checkInType === 'beer') return '—';
   return formatRoomDisplay(checkin.room_id, t('room'));
@@ -239,7 +277,7 @@ function DetailsPanel({ checkin, t }: { checkin: CheckIn; t: (key: TranslationKe
                   <dd style={{ margin: 0, ...valueStyle }}>{orDash(checkin.staff_name)}</dd>
                   <dt style={labelStyle}>{t('detail_checkin_at_label')}</dt>
                   <dd style={{ margin: 0, ...valueStyle }}>
-                    {orDash(checkin.date)} {displayTime(checkin.time)}
+                    {orDash(checkin.date)} {t(shiftLabelKey(resolveEffectiveAssignedShift(checkin)))}
                   </dd>
                   <dt style={labelStyle}>{t('detail_added_to_system')}</dt>
                   <dd style={{ margin: 0, ...valueStyle }}>
@@ -250,7 +288,9 @@ function DetailsPanel({ checkin, t }: { checkin: CheckIn; t: (key: TranslationKe
                 <>
                   <dt style={labelStyle}>{t('date')}</dt>
                   <dd style={{ margin: 0, ...valueStyle }}>{orDash(checkin.date)}</dd>
-                  <dt style={labelStyle}>{t('time')}</dt>
+                  <dt style={labelStyle}>{t('shift')}</dt>
+                  <dd style={{ margin: 0, ...valueStyle }}>{t(shiftLabelKey(resolveEffectiveAssignedShift(checkin)))}</dd>
+                  <dt style={labelStyle}>{t('table_time_entered')}</dt>
                   <dd style={{ margin: 0, ...valueStyle }}>{displayTime(checkin.time)}</dd>
                   <dt style={labelStyle}>{t('label_staff_checkin')}</dt>
                   <dd style={{ margin: 0, ...valueStyle }}>{formatStaffDisplayForCheckinsTable(checkin)}</dd>
@@ -346,8 +386,10 @@ function DetailsPanel({ checkin, t }: { checkin: CheckIn; t: (key: TranslationKe
           <>
             <dt style={labelStyle}>{t('date')}</dt>
             <dd style={{ margin: 0, ...valueStyle }}>{orDash(checkin.date)}</dd>
-            <dt style={labelStyle}>{t('time')}</dt>
-            <dd style={{ margin: 0, ...valueStyle }}>{displayTime(checkin.time)}</dd>
+            <dt style={labelStyle}>{t('shift')}</dt>
+            <dd style={{ margin: 0, ...valueStyle }}>{t(shiftLabelKey(resolveEffectiveAssignedShift(checkin)))}</dd>
+            <dt style={labelStyle}>{t('table_time_entered')}</dt>
+            <dd style={{ margin: 0, ...valueStyle }}>{displayTime(checkin.entered_at || checkin.time)}</dd>
           </>
         ) : null}
         <dt style={labelStyle}>{t('payment_method')}</dt>
@@ -437,7 +479,7 @@ export default function CheckinsList({
   const [advancedOpen, setAdvancedOpen] = useState(false);
 
   const isAdmin = role === 'admin';
-  const colCount = 9;
+  const colCount = 10;
   const toggleExpanded = (checkin: CheckIn) => {
     const id = stableCheckinRowId(checkin);
     setExpandedId((prev) => (prev === id ? null : id));
@@ -641,13 +683,19 @@ export default function CheckinsList({
     const lines: DiffLine[] = [];
     const origKind = storedCheckInKind(checkin);
 
-    const fromDt = `${checkin.date ?? ''} ${checkin.time ?? ''}`.trim();
-    const toDt = `${draft.check_in_date ?? ''} ${draft.check_in_time ?? ''}`.trim();
-    if (fromDt !== toDt) {
+    if ((draft.check_in_date ?? '') !== (checkin.date ?? '')) {
       lines.push({
-        label: t('diff_label_checkin_datetime'),
-        from: fromDt || '—',
-        to: toDt || '—',
+        label: t('date'),
+        from: checkin.date || '—',
+        to: draft.check_in_date || '—',
+      });
+    }
+    const fromShift = resolveEffectiveAssignedShift(checkin);
+    if (draft.assigned_shift !== fromShift) {
+      lines.push({
+        label: t('shift'),
+        from: t(shiftLabelKey(fromShift)),
+        to: t(shiftLabelKey(draft.assigned_shift)),
       });
     }
 
@@ -805,7 +853,7 @@ export default function CheckinsList({
         body: JSON.stringify({
           checkInType: storedCheckInKind(pendingUpdate.checkin),
           check_in_date: pendingUpdate.draft.check_in_date,
-          check_in_time: pendingUpdate.draft.check_in_time,
+          assigned_shift: pendingUpdate.draft.assigned_shift,
           note: pendingUpdate.draft.note,
           staff_name: pendingUpdate.draft.staff_name,
           ...(pendingUpdate.checkin.is_past_entry === true
@@ -938,7 +986,7 @@ export default function CheckinsList({
       <td
         className="checkins-col-actions"
         style={{
-          padding: '8px 6px',
+          padding: ADMIN_TABLE_CELL_PADDING,
         }}
       >
         <div style={{ display: 'flex', gap: 4, justifyContent: 'flex-end', alignItems: 'center' }}>
@@ -984,26 +1032,19 @@ export default function CheckinsList({
   const renderCheckinDataRows = (checkin: CheckIn) => (
     <Fragment key={stableCheckinRowId(checkin)}>
       <tr>
-        <td style={{ padding: '8px 6px', whiteSpace: 'nowrap' }}>{receiptCell(checkin)}</td>
-        <td style={{ padding: '8px 6px', whiteSpace: 'nowrap' }}>{checkin.date}</td>
-        <td style={{ padding: '8px 6px', whiteSpace: 'nowrap' }}>{displayTime(checkin.time)}</td>
-        <td style={{ padding: '8px 6px', whiteSpace: 'nowrap' }}>{typeCell(checkin, t)}</td>
-        <td style={{ padding: '8px 6px', whiteSpace: 'nowrap' }}>{roomCell(checkin, t)}</td>
-        <td
-          style={{
-            padding: '8px 6px',
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            whiteSpace: 'nowrap',
-          }}
-          title={formatStaffDisplayForCheckinsTable(checkin)}
-        >
+        <td className="checkins-col-receipt" style={{ padding: ADMIN_TABLE_CELL_PADDING }}>{receiptCell(checkin)}</td>
+        <td className="checkins-col-date" style={{ padding: ADMIN_TABLE_CELL_PADDING }}>{formatTableDate(checkin.date)}</td>
+        <td className="checkins-col-shift" style={{ padding: ADMIN_TABLE_CELL_PADDING }}>{t(shiftShortLabelKey(resolveEffectiveAssignedShift(checkin)))}</td>
+        <td className="checkins-col-time" style={{ padding: ADMIN_TABLE_CELL_PADDING }}>{displayTime(checkin.is_past_entry ? checkin.entered_at || checkin.time : checkin.time)}</td>
+        <td className="checkins-col-type" style={{ padding: ADMIN_TABLE_CELL_PADDING }}>{typeCell(checkin, t)}</td>
+        <td className="checkins-col-room" style={{ padding: ADMIN_TABLE_CELL_PADDING }}>{roomCell(checkin, t)}</td>
+        <td className="checkins-col-staff" style={{ padding: ADMIN_TABLE_CELL_PADDING }}>
           {formatStaffDisplayForCheckinsTable(checkin)}
         </td>
-        <td style={{ padding: '8px 6px', verticalAlign: 'middle' }}>
+        <td className="checkins-col-payment" style={{ padding: ADMIN_TABLE_CELL_PADDING }}>
           <PaymentMethodTags checkin={checkin} t={t} />
         </td>
-        <td style={{ padding: '8px 6px', whiteSpace: 'nowrap' }}>
+        <td className="checkins-col-total" style={{ padding: ADMIN_TABLE_CELL_PADDING }}>
           ${Number(checkin.cost).toFixed(2)}
         </td>
         {renderActionsCell(checkin)}
@@ -1338,24 +1379,15 @@ export default function CheckinsList({
             const renderShiftRecordsTable = (bucketRows: CheckIn[]) => (
               <div className="checkins-table-scroll">
                 <table className="checkins-table checkins-table--admin">
-                  <colgroup>
-                    <col style={{ width: '7%' }} />
-                    <col style={{ width: '10%' }} />
-                    <col style={{ width: '8%' }} />
-                    <col style={{ width: '7%' }} />
-                    <col style={{ width: '9%' }} />
-                    <col style={{ width: '18%' }} />
-                    <col style={{ width: '16%' }} />
-                    <col style={{ width: '8%' }} />
-                    <col style={{ width: '104px' }} />
-                  </colgroup>
+                  <AdminCheckinsColGroup />
                   <thead>
                     <tr>
                       {(
                         [
                           'table_receipt',
                           'date',
-                          'time',
+                          'table_shift',
+                          'table_time_entered',
                           'table_type',
                           'table_room',
                           'table_staff',
@@ -1365,14 +1397,12 @@ export default function CheckinsList({
                       ).map((h) => (
                         <th
                           key={h}
-                          style={{
-                            whiteSpace: h === 'payment_method' ? 'normal' : 'nowrap',
-                          }}
+                          className={h === 'table_total' ? 'checkins-col-total' : undefined}
                         >
                           {t(h)}
                         </th>
                       ))}
-                      <th className="checkins-col-actions" style={{ whiteSpace: 'nowrap' }}>
+                      <th className="checkins-col-actions">
                         {t('table_actions')}
                       </th>
                     </tr>
@@ -1491,24 +1521,15 @@ export default function CheckinsList({
       <div className="card">
         <div className="checkins-table-scroll">
         <table className="checkins-table checkins-table--admin">
-          <colgroup>
-            <col style={{ width: '7%' }} />
-            <col style={{ width: '10%' }} />
-            <col style={{ width: '8%' }} />
-            <col style={{ width: '7%' }} />
-            <col style={{ width: '9%' }} />
-            <col style={{ width: '18%' }} />
-            <col style={{ width: '16%' }} />
-            <col style={{ width: '8%' }} />
-            <col style={{ width: '104px' }} />
-          </colgroup>
+          <AdminCheckinsColGroup />
           <thead>
             <tr>
               {(
                 [
                   'table_receipt',
                   'date',
-                  'time',
+                  'table_shift',
+                  'table_time_entered',
                   'table_type',
                   'table_room',
                   'table_staff',
@@ -1518,14 +1539,12 @@ export default function CheckinsList({
               ).map((h) => (
                 <th
                   key={h}
-                  style={{
-                    whiteSpace: h === 'payment_method' ? 'normal' : 'nowrap',
-                  }}
+                  className={h === 'table_total' ? 'checkins-col-total' : undefined}
                 >
                   {t(h)}
                 </th>
               ))}
-              <th key="actions" className="checkins-col-actions" style={{ whiteSpace: 'nowrap' }}>
+              <th key="actions" className="checkins-col-actions">
                 {t('table_actions')}
               </th>
             </tr>
@@ -1673,8 +1692,8 @@ export default function CheckinsList({
                 <dd style={{ margin: 0 }}>{pendingDelete.date}</dd>
               </div>
               <div style={{ display: 'flex', gap: 8, marginBottom: 4 }}>
-                <dt style={{ fontWeight: 500 }}>{t('time')}</dt>
-                <dd style={{ margin: 0 }}>{displayTime(pendingDelete.time)}</dd>
+                <dt style={{ fontWeight: 500 }}>{t('shift')}</dt>
+                <dd style={{ margin: 0 }}>{t(shiftLabelKey(resolveEffectiveAssignedShift(pendingDelete)))}</dd>
               </div>
               <div style={{ display: 'flex', gap: 8, marginBottom: 4 }}>
                 <dt style={{ fontWeight: 500 }}>{t('label_room')}</dt>

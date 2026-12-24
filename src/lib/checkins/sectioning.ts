@@ -7,6 +7,11 @@ import {
   hasStoredPaymentMethodSingle,
   type PaymentMethodValue,
 } from '@/lib/checkins/paymentMethods';
+import {
+  assignedShiftBucketIndex,
+  resolveEffectiveAssignedShift,
+} from '@/lib/shifts/assignedShift';
+import { getShiftIdForLocalMinutes } from '@/lib/shifts/definitions';
 
 export { getEntryCount } from '@/lib/checkins/entryCount';
 
@@ -20,21 +25,27 @@ export function timeToMinutes(timeHHmm: string): number {
   return Math.max(0, Math.min(1439, h * 60 + m));
 }
 
-/** Bucket 1: 0..480 (12:00am-8:00am), Bucket 2: 481..960 (8:01am-4:00pm), Bucket 3: 961..1439 (4:01pm-11:59pm). */
+/**
+ * Half-open buckets aligned with SHIFT_DEFINITIONS:
+ * Shift 1 [00:00, 08:00), Shift 2 [08:00, 16:00), Shift 3 [16:00, 24:00).
+ */
 export const BUCKET_RANGES: [number, number][] = [
   [0, 480],
-  [481, 960],
-  [961, 1439],
+  [480, 960],
+  [960, 1440],
 ];
 
-export const SECTION_LABELS = ['12:00am-8:00am', '8:01am-4:00pm', '4:01pm-11:59pm'];
+export const SECTION_LABELS = ['12:00am-8:00am', '8:00am-4:00pm', '4:00pm-12:00am'];
 
 export function getBucketIndex(mins: number): number {
-  for (let i = 0; i < BUCKET_RANGES.length; i++) {
-    const [lo, hi] = BUCKET_RANGES[i];
-    if (mins >= lo && mins <= hi) return i;
-  }
+  const shiftId = getShiftIdForLocalMinutes(mins);
+  if (shiftId === 'overnight') return 0;
+  if (shiftId === 'day') return 1;
   return 2;
+}
+
+export function getCheckinBucketIndex(checkin: CheckIn): number {
+  return assignedShiftBucketIndex(resolveEffectiveAssignedShift(checkin));
 }
 
 /**
@@ -177,6 +188,9 @@ export function paymentMethodTotalsToCents(checkins: CheckIn[]): PaymentMethodTo
 /** Same sort order as UI table: by time then receipt. */
 export function sortCheckinsForSections(checkins: CheckIn[]): CheckIn[] {
   return [...checkins].sort((a, b) => {
+    const bucketA = getCheckinBucketIndex(a);
+    const bucketB = getCheckinBucketIndex(b);
+    if (bucketA !== bucketB) return bucketA - bucketB;
     const minsA = timeToMinutes(a.time);
     const minsB = timeToMinutes(b.time);
     if (minsA !== minsB) return minsA - minsB;
@@ -201,8 +215,7 @@ export function buildSectionedData(checkins: CheckIn[]): SectionedData {
     { roomCents: 0, foodCents: 0, beerCents: 0, totalCents: 0, carCount: 0 },
   ];
   for (const c of sorted) {
-    const mins = timeToMinutes(c.time);
-    const idx = getBucketIndex(mins);
+    const idx = getCheckinBucketIndex(c);
     buckets[idx].push(c);
     const t = totalsToCents([c]);
     sectionTotals[idx].roomCents += t.roomCents;

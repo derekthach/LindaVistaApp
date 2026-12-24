@@ -5,7 +5,13 @@ import { useRouter } from 'next/navigation';
 import { useLanguage } from '@/components/LanguageToggle';
 import StaffDropdown from '@/components/checkins/StaffDropdown';
 import ManualStaffNameField from '@/components/checkins/ManualStaffNameField';
-import { getDefaultDateAndTime } from '@/lib/checkins/defaults';
+import ShiftSelect from '@/components/checkins/ShiftSelect';
+import {
+  employeeAllowedAssignedShifts,
+  getCurrentAssignedShift,
+  getPuertoRicoBusinessDate,
+  type AssignedShift,
+} from '@/lib/shifts/assignedShift';
 import { FOOD_ITEMS, BEER_ITEMS } from '@/lib/checkins/items';
 import type { ItemOption } from '@/lib/checkins/items';
 import type { LineItem } from '@/types';
@@ -50,9 +56,9 @@ function SimpleCheckinFormContent({
   const { t, language } = useLanguage();
   const itemOptions: ItemOption[] = type === 'food' ? FOOD_ITEMS : BEER_ITEMS;
 
-  const { date: defaultDate, time: defaultTime } = getDefaultDateAndTime();
-  const [date, setDate] = useState(defaultDate);
-  const [time, setTime] = useState(defaultTime);
+  const [date, setDate] = useState('');
+  const [assignedShift, setAssignedShift] = useState<AssignedShift | ''>('');
+  const [formOpenedDate, setFormOpenedDate] = useState('');
   const [staffName, setStaffName] = useState('');
   const [notes, setNotes] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('');
@@ -91,7 +97,7 @@ function SimpleCheckinFormContent({
     if (isAdmin) {
       return validateSimpleCheckin({
         date,
-        time,
+        assigned_shift: assignedShift,
         staff_name: staffName,
         checkInType: type,
         lineItems: lineItemsForValidation,
@@ -101,7 +107,7 @@ function SimpleCheckinFormContent({
     }
     return validateSimpleCheckin({
       date,
-      time,
+      assigned_shift: assignedShift,
       staff_name: staffName,
       checkInType: type,
       lineItems: lineItemsForValidation,
@@ -111,7 +117,7 @@ function SimpleCheckinFormContent({
   }, [
     isAdmin,
     date,
-    time,
+    assignedShift,
     staffName,
     type,
     lineItemsForValidation,
@@ -123,19 +129,22 @@ function SimpleCheckinFormContent({
 
   const displayErrors = validation.errors;
   const displayLineItemErrors = validation.lineItemErrors ?? {};
-  const formValid = validation.valid;
+  const formValid =
+    validation.valid && (!formOpenedDate || formOpenedDate === getPuertoRicoBusinessDate());
 
   useEffect(() => {
-    const { date: d, time: tm } = getDefaultDateAndTime();
-    setDate(d);
-    setTime(tm);
+    const today = getPuertoRicoBusinessDate();
+    setDate(today);
+    setFormOpenedDate(today);
+    setAssignedShift(getCurrentAssignedShift());
   }, []);
 
   useEffect(() => {
     const draft = getDraft(type);
     if (draft) {
       setDate(draft.date);
-      setTime(draft.time);
+      setFormOpenedDate(draft.form_opened_date ?? draft.date);
+      if (draft.assigned_shift) setAssignedShift(draft.assigned_shift);
       setStaffName(
         isGuestEmployee
           ? ''
@@ -239,7 +248,8 @@ function SimpleCheckinFormContent({
     setDraft({
       checkInType: type,
       date,
-      time,
+      assigned_shift: assignedShift as AssignedShift,
+      form_opened_date: formOpenedDate || date,
       staff_name,
       lineItems,
       notes: notes?.trim() ? notes.trim().slice(0, 250) : undefined,
@@ -291,10 +301,10 @@ function SimpleCheckinFormContent({
               type="date"
               value={date}
               onChange={(e) => setDate(e.target.value)}
-              readOnly={!isAdmin}
-              disabled={!isAdmin}
+              readOnly
+              disabled
               required
-              aria-readonly={!isAdmin}
+              aria-readonly
               style={{
                 width: '100%',
                 padding: '8px 12px',
@@ -309,27 +319,47 @@ function SimpleCheckinFormContent({
           </label>
 
           <label>
-            <div>{t('time')}</div>
-            <input
-              name="time"
-              type="time"
-              value={time}
-              onChange={(e) => setTime(e.target.value)}
-              readOnly={!isAdmin}
-              disabled={!isAdmin}
-              aria-readonly={!isAdmin}
+            <div>{t('shift')}</div>
+            <ShiftSelect
+              value={assignedShift}
+              onChange={setAssignedShift}
+              disabledShifts={
+                isAdmin
+                  ? []
+                  : ([1, 2, 3] as AssignedShift[]).filter(
+                      (shift) => !employeeAllowedAssignedShifts(getCurrentAssignedShift()).includes(shift)
+                    )
+              }
+              t={t}
               style={{
                 width: '100%',
                 padding: '8px 12px',
                 borderRadius: 8,
                 border: '1px solid #d1d5db',
-                ...(!isAdmin && { backgroundColor: '#f9fafb' }),
               }}
             />
-            {hasAttemptedReview && displayErrors.time && (
-              <div style={{ fontSize: 12, color: '#b91c1c', marginTop: 4 }}>{msg(displayErrors.time)}</div>
+            {hasAttemptedReview && displayErrors.assigned_shift && (
+              <div style={{ fontSize: 12, color: '#b91c1c', marginTop: 4 }}>{msg(displayErrors.assigned_shift)}</div>
             )}
           </label>
+          {formOpenedDate && formOpenedDate !== getPuertoRicoBusinessDate() ? (
+            <div style={{ color: '#b91c1c', fontSize: 13 }}>
+              {t('error_shift_date_refresh')}
+              <button
+                type="button"
+                className="btn btn-ghost"
+                style={{ marginLeft: 8 }}
+                onClick={() => {
+                  const today = getPuertoRicoBusinessDate();
+                  setDate(today);
+                  setFormOpenedDate(today);
+                  setAssignedShift(getCurrentAssignedShift());
+                }}
+              >
+                {t('shift_refresh_prompt')}
+              </button>
+            </div>
+          ) : null}
 
           {!isAdmin && employeeDisplayName && !isGuestEmployee ? (
             <label>

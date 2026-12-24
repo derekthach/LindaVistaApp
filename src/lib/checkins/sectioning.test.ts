@@ -26,6 +26,23 @@ function baseRoom(over: Partial<CheckIn> = {}): CheckIn {
   };
 }
 
+describe('shift buckets', () => {
+  it('places 08:00 in shift 2 and 16:00 in shift 3, and honors assigned shift over timestamp', () => {
+    const checkins: CheckIn[] = [
+      baseRoom({ receipt_number: '1', time: '08:00', cost: 10 }),
+      baseRoom({ receipt_number: '2', time: '16:00', cost: 20 }),
+      baseRoom({ receipt_number: '3', time: '16:10', cost: 50, assigned_shift: 2 }),
+    ];
+    const { buckets, sectionTotals, dayTotals } = buildSectionedData(checkins);
+    expect(buckets[1]!.map((c) => c.receipt_number).sort()).toEqual(['1', '3']);
+    expect(buckets[2]!.map((c) => c.receipt_number)).toEqual(['2']);
+    expect(sectionTotals[1]!.totalCents).toBe(6000);
+    expect(sectionTotals[2]!.totalCents).toBe(2000);
+    expect(dayTotals.totalCents).toBe(8000);
+    expect(dayTotals.carCount).toBe(3);
+  });
+});
+
 describe('countsAsCar / section totals', () => {
   it('counts a room check-in as a car even with no license plate (admin/past room flow)', () => {
     const c = baseRoom({ car_plate: '', receipt_number: '96707' });

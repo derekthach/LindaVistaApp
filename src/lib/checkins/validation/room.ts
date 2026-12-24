@@ -5,12 +5,14 @@ import { PAYMENT_METHODS } from '../paymentMethods';
 import { isValidRoomForNewCheckin } from '../rooms';
 import { validatePaymentSplits } from '../roomPaymentSplits';
 import type { RoomPaymentSplit } from '@/types';
+import { parseAssignedShift } from '@/lib/shifts/assignedShift';
 
 export interface RoomCheckinPayload {
   room_id: number | string;
   receipt_number: string;
   date: string;
-  time: string;
+  time?: string;
+  assigned_shift: 1 | 2 | 3;
   cost: number;
   payment_method: string;
   payment_splits?: RoomPaymentSplit[];
@@ -23,11 +25,10 @@ export interface RoomCheckinPayload {
 
 export interface RoomCheckinValidationResult {
   valid: boolean;
-  errors: Partial<Record<keyof RoomCheckinPayload | 'payment_splits', string>>;
+  errors: Partial<Record<keyof RoomCheckinPayload | 'payment_splits' | 'assigned_shift', string>>;
 }
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
-const TIME_24 = /^([01]?\d|2[0-3]):[0-5]\d$/;
 const LICENSE_PLATE = /^[A-Za-z0-9\- ]+$/;
 const COST_MAX = 1000;
 const NOTE_MAX = 500;
@@ -68,11 +69,9 @@ export function validateRoomCheckin(raw: Record<string, unknown>): RoomCheckinVa
     errors.date = 'error_date_invalid_format';
   }
 
-  const time = raw.time != null ? String(raw.time).trim() : '';
-  if (!time) {
-    errors.time = 'requiredTime';
-  } else if (!TIME_24.test(time)) {
-    errors.time = 'error_time_invalid_format';
+  const assignedShift = parseAssignedShift(raw.assigned_shift ?? raw.assignedShift);
+  if (!assignedShift) {
+    errors.assigned_shift = 'requiredShift';
   }
 
   const hasSplitPayload =

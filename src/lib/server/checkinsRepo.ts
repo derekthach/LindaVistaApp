@@ -58,6 +58,12 @@ import {
   FOOD_ITEMS,
   extendCatalogWithStoredItems,
 } from '@/lib/checkins/items';
+import {
+  parseAssignedShift,
+  resolveEffectiveAssignedShift,
+  validateLiveShiftSubmission,
+  type AssignedShift,
+} from '@/lib/shifts/assignedShift';
 
 const CHECKINS_COLLECTION = 'checkins';
 /** Idempotency ledger: one doc per room check-in confirmation (client submission_key). */
@@ -67,7 +73,9 @@ const RECEIPT_COUNTER_ID = 'receipt';
 const SETTINGS_COLLECTION = 'settings';
 const RECEIPTS_DOC_ID = 'receipts';
 
-export type CreateCheckinInput = Omit<CheckIn, 'checkin_id'>;
+export type CreateCheckinInput = Omit<CheckIn, 'checkin_id'> & {
+  form_opened_date?: string;
+};
 
 /**
  * Room check-in: uses the provided receipt number and updates the single source of truth
@@ -112,12 +120,15 @@ export async function createCheckin(
       }
     }
 
-    const dt = DateTime.fromFormat(
-      `${data.date} ${data.time}`,
-      'yyyy-MM-dd HH:mm',
-      { zone: 'America/Puerto_Rico' }
-    );
-    const checkInAt = dt.isValid ? Timestamp.fromDate(dt.toJSDate()) : Timestamp.now();
+    const live = validateLiveShiftSubmission({
+      role: data.created_by_role === 'employee' ? 'employee' : 'admin',
+      assignedShift: data.assigned_shift,
+      formOpenedDate: data.form_opened_date ?? data.date,
+    });
+    if (!live.ok) {
+      throw new Error(live.error);
+    }
+    const checkInAt = Timestamp.fromDate(live.submittedAt);
 
     const splits = data.payment_splits;
     const hasSplits = Array.isArray(splits) && splits.length > 0;
@@ -129,6 +140,7 @@ export async function createCheckin(
       receiptNumber,
       checkInAt,
       createdAt: Timestamp.now(),
+      assignedShift: live.assignedShift,
       checkInType: 'room' as const,
       roomId: data.room_id,
       cost: totalCollected,
@@ -172,11 +184,16 @@ export async function createCheckin(
       });
     }
 
-    return { id: newRef.id, receiptNumber, duplicate: false as const };
+    return {
+      id: newRef.id,
+      receiptNumber,
+      duplicate: false as const,
+      businessDate: live.businessDate,
+    };
   });
 
   if (!result.duplicate) {
-    await refreshSummariesForDates(data.date);
+    await refreshSummariesForDates(result.businessDate);
   }
   return result.receiptNumber;
 }
@@ -189,7 +206,7 @@ async function refreshSummariesForDates(...dates: Array<string | null | undefine
 export interface CreatePastRoomCheckinInput {
   room_id: number | string;
   check_in_date: string;
-  check_in_time: string;
+  assigned_shift: AssignedShift;
   staff_name: string;
   receipt_number: string;
   payment_splits: RoomPaymentSplit[];
@@ -207,12 +224,10 @@ export interface CreatePastRoomCheckinInput {
 export async function createPastRoomCheckin(data: CreatePastRoomCheckinInput): Promise<string> {
   const db = getAdminDb();
   const receiptNumber = formatReceiptNumber(data.receipt_number);
-  const dt = DateTime.fromFormat(
-    `${data.check_in_date} ${data.check_in_time}`,
-    'yyyy-MM-dd HH:mm',
-    { zone: 'America/Puerto_Rico' }
-  );
-  const checkInAt = dt.isValid ? Timestamp.fromDate(dt.toJSDate()) : Timestamp.now();
+  const assignedShift = parseAssignedShift(data.assigned_shift);
+  if (!assignedShift) throw new Error('error_shift_invalid');
+  const checkInAt =
+    timestampFromPuertoRicoWallDateTime(data.check_in_date, '00:00') ?? Timestamp.now();
   const splits = data.payment_splits;
   const totalCollected = roundMoney(calculatePaymentSplitTotal(splits));
   /** When the admin entered this record — not the historical stay date/time. */
@@ -223,6 +238,7 @@ export async function createPastRoomCheckin(data: CreatePastRoomCheckinInput): P
     receiptNumber,
     checkInAt,
     createdAt,
+    assignedShift,
     checkInType: 'room' as const,
     roomId: data.room_id,
     cost: totalCollected,
@@ -259,7 +275,9 @@ export async function createPastRoomCheckin(data: CreatePastRoomCheckinInput): P
 
 export interface CreateSimpleCheckinInput {
   date: string;
-  time: string;
+  time?: string;
+  assigned_shift: AssignedShift;
+  form_opened_date?: string;
   staff_name: string;
   lineItems: LineItem[];
   summarizedItems: SummarizedItem[];
@@ -280,12 +298,13 @@ export async function createSimpleCheckin(
   const db = getAdminDb();
   const checkinsRef = db.collection(CHECKINS_COLLECTION);
 
-  const dt = DateTime.fromFormat(
-    `${data.date} ${data.time}`,
-    'yyyy-MM-dd HH:mm',
-    { zone: 'America/Puerto_Rico' }
-  );
-  const checkInAt = dt.isValid ? Timestamp.fromDate(dt.toJSDate()) : Timestamp.now();
+  const live = validateLiveShiftSubmission({
+    role: data.created_by_role === 'employee' ? 'employee' : 'admin',
+    assignedShift: data.assigned_shift,
+    formOpenedDate: data.form_opened_date ?? data.date,
+  });
+  if (!live.ok) throw new Error(live.error);
+  const checkInAt = Timestamp.fromDate(live.submittedAt);
 
   const splits = data.payment_splits?.length ? data.payment_splits : undefined;
   const paymentMethod = splits?.[0]?.method
@@ -295,6 +314,7 @@ export async function createSimpleCheckin(
   const doc: Record<string, unknown> = {
     checkInAt,
     createdAt: Timestamp.now(),
+    assignedShift: live.assignedShift,
     checkInType,
     staffName: data.staff_name,
     lineItems: data.lineItems,
@@ -313,12 +333,12 @@ export async function createSimpleCheckin(
   if (data.created_by_role) doc.createdByRole = data.created_by_role;
 
   await checkinsRef.add(doc);
-  await refreshSummariesForDates(data.date);
+  await refreshSummariesForDates(live.businessDate);
 }
 
 export interface CreatePastFoodBeverageCheckinInput {
   date: string;
-  time: string;
+  assigned_shift: AssignedShift;
   staff_name: string;
   lineItems: LineItem[];
   payment_method: string;
@@ -343,13 +363,9 @@ async function createPastFoodOrBeerCheckin(
   const db = getAdminDb();
   const checkinsRef = db.collection(CHECKINS_COLLECTION);
 
-  const timeHm = String(data.time).trim().slice(0, 5);
-  const dt = DateTime.fromFormat(
-    `${data.date} ${timeHm}`,
-    'yyyy-MM-dd HH:mm',
-    { zone: 'America/Puerto_Rico' }
-  );
-  const checkInAt = dt.isValid ? Timestamp.fromDate(dt.toJSDate()) : Timestamp.now();
+  const assignedShift = parseAssignedShift(data.assigned_shift);
+  if (!assignedShift) throw new Error('error_shift_invalid');
+  const checkInAt = timestampFromPuertoRicoWallDateTime(data.date, '00:00') ?? Timestamp.now();
 
   const lineItems = data.lineItems;
   const summarizedItems = summarizeLineItems(lineItems);
@@ -364,6 +380,7 @@ async function createPastFoodOrBeerCheckin(
   const doc: Record<string, unknown> = {
     checkInAt,
     createdAt: Timestamp.now(),
+    assignedShift,
     checkInType,
     staffName: data.staff_name,
     employeeNameSnapshot: data.staff_name,
@@ -738,17 +755,22 @@ export async function adminApplyCheckinPatch(
   const staffOpts =
     staffAllowlist && staffAllowlist.length > 0 ? ({ staffAllowlist } as const) : undefined;
 
-  const checkInDate = typeof body.check_in_date === 'string' ? body.check_in_date.trim() : '';
-  const checkInTime = typeof body.check_in_time === 'string' ? body.check_in_time.trim() : '';
-  if (!checkInDate || !checkInTime) {
-    throw new Error('Invalid check-in date or time');
+  const assignedShift = parseAssignedShift(body.assigned_shift ?? body.assignedShift);
+  if (!assignedShift) {
+    throw new Error('Invalid assigned shift');
   }
-  if (!timestampFromPuertoRicoWallDateTime(checkInDate, checkInTime)) {
-    throw new Error('Invalid check-in date or time');
+
+  const existing = normalizeCheckin(id, data);
+  const isPastEntry = data.isPastEntry === true;
+  const checkInDate = typeof body.check_in_date === 'string' ? body.check_in_date.trim() : existing.date;
+  if (isPastEntry) {
+    if (!checkInDate || !timestampFromPuertoRicoWallDateTime(checkInDate, existing.time || '00:00')) {
+      throw new Error('Invalid check-in date or time');
+    }
   }
 
   const docKind = normalizeFirestoreCheckInKind(data);
-  const previousBusinessDate = normalizeCheckin(id, data).date;
+  const previousBusinessDate = existing.date;
   const reqTypeRaw = body.checkInType;
   if (reqTypeRaw === 'room' || reqTypeRaw === 'food' || reqTypeRaw === 'beer') {
     if (reqTypeRaw !== docKind) {
@@ -787,8 +809,8 @@ export async function adminApplyCheckinPatch(
         staff_name: String(rawRoom.staff_name).trim(),
         room_id: validation.room_id ?? (rawRoom.room_id as number | string),
         payment_splits: validation.payment_splits,
-        check_in_date: checkInDate,
-        check_in_time: checkInTime,
+        assigned_shift: assignedShift,
+        ...(isPastEntry ? { check_in_date: checkInDate } : {}),
         note: typeof body.note === 'string' ? String(body.note).trim() : undefined,
         ...(receiptsCapturedPatch !== undefined
           ? { receipts_captured: receiptsCapturedPatch }
@@ -796,7 +818,7 @@ export async function adminApplyCheckinPatch(
       },
       editedBy
     );
-    await refreshSummariesForDates(previousBusinessDate, checkInDate);
+    await refreshSummariesForDates(previousBusinessDate, isPastEntry ? checkInDate : previousBusinessDate);
     return;
   }
 
@@ -848,8 +870,8 @@ export async function adminApplyCheckinPatch(
       lineItems: validation.normalizedLineItems,
       payment_method: paymentMethod,
       ...(validation.payment_splits ? { payment_splits: validation.payment_splits } : {}),
-      check_in_date: checkInDate,
-      check_in_time: checkInTime,
+      assigned_shift: assignedShift,
+      ...(isPastEntry ? { check_in_date: checkInDate } : {}),
       ...(typeof body.note === 'string' ? { note: String(body.note).trim() } : {}),
       ...(receiptsCapturedPatch !== undefined
         ? { receipts_captured: receiptsCapturedPatch }
@@ -857,7 +879,7 @@ export async function adminApplyCheckinPatch(
     },
     editedBy
   );
-  await refreshSummariesForDates(previousBusinessDate, checkInDate);
+  await refreshSummariesForDates(previousBusinessDate, isPastEntry ? checkInDate : previousBusinessDate);
 }
 
 export interface UpdateCheckinInput {
@@ -865,9 +887,10 @@ export interface UpdateCheckinInput {
   staff_name: string;
   room_id?: number | string;
   payment_splits: RoomPaymentSplit[];
-  /** When valid, updates Firestore checkInAt in America/Puerto_Rico wall time. */
+  /** Past entries only: historical business date. Live receipts keep the original checkInAt. */
   check_in_date?: string;
   check_in_time?: string;
+  assigned_shift?: AssignedShift;
   /** When defined — including `''` — persists trimmed note. Omit for legacy callers (no note change). */
   note?: string;
   /**
@@ -902,14 +925,9 @@ export async function updateCheckin(
   const isPastEntry = data.isPastEntry === true;
 
   let newCheckInAt: Timestamp | undefined;
-  if (typeof payload.check_in_date === 'string' && payload.check_in_date.trim()) {
-    if (typeof payload.check_in_time !== 'string' || !payload.check_in_time.trim()) {
-      throw new Error('Check-in date and time are required together');
-    }
-    newCheckInAt = timestampFromPuertoRicoWallDateTime(
-      payload.check_in_date.trim(),
-      payload.check_in_time.trim()
-    );
+  if (isPastEntry && typeof payload.check_in_date === 'string' && payload.check_in_date.trim()) {
+    const existingTime = normalizeCheckin(id, data).time || '00:00';
+    newCheckInAt = timestampFromPuertoRicoWallDateTime(payload.check_in_date.trim(), existingTime);
     if (!newCheckInAt) throw new Error('Invalid check-in date or time');
   }
 
@@ -944,6 +962,7 @@ export async function updateCheckin(
     paymentBreakdown: formatPaymentBreakdownForAuditDoc(data),
     totalCollected: getRoomCollectedTotalFromDoc(data),
     checkInAt: beforeCheckInIso,
+    assignedShift: parseAssignedShift(data.assignedShift) ?? resolveEffectiveAssignedShift(normalizeCheckin(id, data)),
     note: noteBefore,
     receiptsCaptured: receiptsBefore,
   };
@@ -959,6 +978,10 @@ export async function updateCheckin(
     paymentBreakdown: breakdownAfter,
     totalCollected: totalAfter,
     checkInAt: afterCheckInIso,
+    assignedShift:
+      parseAssignedShift(payload.assigned_shift) ??
+      parseAssignedShift(data.assignedShift) ??
+      resolveEffectiveAssignedShift(normalizeCheckin(id, data)),
     note: noteAfter,
     receiptsCaptured: receiptsAfter,
   };
@@ -977,6 +1000,9 @@ export async function updateCheckin(
     if (beforeTs.toMillis() !== newCheckInAt.toMillis()) {
       changedFields.push('checkInAt');
     }
+  }
+  if (Number(before.assignedShift) !== Number(after.assignedShift)) {
+    changedFields.push('assignedShift');
   }
   if (String(before.note) !== String(after.note)) {
     changedFields.push('note');
@@ -1003,6 +1029,9 @@ export async function updateCheckin(
   };
   if (changedFields.includes('checkInAt') && newCheckInAt) {
     updateData.checkInAt = newCheckInAt;
+  }
+  if (changedFields.includes('assignedShift')) {
+    updateData.assignedShift = after.assignedShift;
   }
   if (isPastEntry && changedFields.includes('staffName')) {
     updateData.employeeNameSnapshot = payload.staff_name;
@@ -1067,6 +1096,7 @@ export interface UpdateCheckinFoodBeerInput {
   payment_splits?: RoomPaymentSplit[];
   check_in_date?: string;
   check_in_time?: string;
+  assigned_shift?: AssignedShift;
   /** When defined (including ''); omit to preserve existing note unchanged. */
   note?: string;
   /** Past entry only. `number` sets; `null` clears; omit leaves unchanged. */
@@ -1095,15 +1125,11 @@ export async function updateCheckinFoodBeer(
     throw new Error('Check-in is not food or beer');
   }
 
+  const isPastEntryDoc = data.isPastEntry === true;
   let newCheckInAt: Timestamp | undefined;
-  if (typeof payload.check_in_date === 'string' && payload.check_in_date.trim()) {
-    if (typeof payload.check_in_time !== 'string' || !payload.check_in_time.trim()) {
-      throw new Error('Check-in date and time are required together');
-    }
-    newCheckInAt = timestampFromPuertoRicoWallDateTime(
-      payload.check_in_date.trim(),
-      payload.check_in_time.trim()
-    );
+  if (isPastEntryDoc && typeof payload.check_in_date === 'string' && payload.check_in_date.trim()) {
+    const existingTime = normalizeCheckin(id, data).time || '00:00';
+    newCheckInAt = timestampFromPuertoRicoWallDateTime(payload.check_in_date.trim(), existingTime);
     if (!newCheckInAt) throw new Error('Invalid check-in date or time');
   }
 
@@ -1161,6 +1187,7 @@ export async function updateCheckinFoodBeer(
 
   const before: Record<string, unknown> = {
     checkInAt: beforeCheckInIso,
+    assignedShift: parseAssignedShift(data.assignedShift) ?? resolveEffectiveAssignedShift(normalizeCheckin(id, data)),
     note: noteBefore,
     staffName: data.staffName ?? '',
     item: auditLabelForFoodBeerLines(auditBeforeLines),
@@ -1171,6 +1198,10 @@ export async function updateCheckinFoodBeer(
   };
   const after: Record<string, unknown> = {
     checkInAt: afterCheckInIso,
+    assignedShift:
+      parseAssignedShift(payload.assigned_shift) ??
+      parseAssignedShift(data.assignedShift) ??
+      resolveEffectiveAssignedShift(normalizeCheckin(id, data)),
     note: noteAfter,
     staffName: payload.staff_name,
     item: auditLabelForFoodBeerLines(lineItems),
@@ -1184,6 +1215,9 @@ export async function updateCheckinFoodBeer(
     if (beforeTs.toMillis() !== newCheckInAt.toMillis()) {
       changedFields.push('checkInAt');
     }
+  }
+  if (Number(before.assignedShift) !== Number(after.assignedShift)) {
+    changedFields.push('assignedShift');
   }
   if (String(before.note) !== String(after.note)) {
     changedFields.push('note');
@@ -1219,6 +1253,9 @@ export async function updateCheckinFoodBeer(
   }
   if (changedFields.includes('checkInAt') && newCheckInAt) {
     updateData.checkInAt = newCheckInAt;
+  }
+  if (changedFields.includes('assignedShift')) {
+    updateData.assignedShift = after.assignedShift;
   }
   if (isPastEntry && receiptsAfterSpecified) {
     updateData.receiptsCaptured =
@@ -1330,6 +1367,7 @@ export interface EmployeeRoomOperationalPayload {
   car_make: string;
   car_color: string;
   note?: string;
+  assigned_shift?: AssignedShift;
 }
 
 /**
@@ -1383,7 +1421,12 @@ export async function employeeUpdateRoomOperational(
     carMake: data.carMake ?? '',
     carColor: data.carColor ?? '',
     note: data.note ?? '',
+    assignedShift: parseAssignedShift(data.assignedShift) ?? resolveEffectiveAssignedShift(normalizeCheckin(id, data)),
   };
+  const afterAssignedShift =
+    parseAssignedShift(payload.assigned_shift) ??
+    parseAssignedShift(data.assignedShift) ??
+    resolveEffectiveAssignedShift(normalizeCheckin(id, data));
   const after: Record<string, unknown> = {
     roomId: roomIdAfter,
     paymentBreakdown: formatPaymentBreakdownComma(splits),
@@ -1392,6 +1435,7 @@ export async function employeeUpdateRoomOperational(
     carMake,
     carColor,
     note: noteTrim,
+    assignedShift: afterAssignedShift,
   };
 
   const changedFields: string[] = [];
@@ -1403,6 +1447,7 @@ export async function employeeUpdateRoomOperational(
   if (String(before.carMake) !== String(after.carMake)) changedFields.push('carMake');
   if (String(before.carColor) !== String(after.carColor)) changedFields.push('carColor');
   if (String(before.note) !== String(after.note)) changedFields.push('note');
+  if (Number(before.assignedShift) !== Number(after.assignedShift)) changedFields.push('assignedShift');
 
   if (changedFields.length === 0) {
     return;
@@ -1421,6 +1466,9 @@ export async function employeeUpdateRoomOperational(
     updatedAt: Timestamp.now(),
     updatedBy: editedBy,
   };
+  if (changedFields.includes('assignedShift')) {
+    updateData.assignedShift = afterAssignedShift;
+  }
 
   await ref.update(updateData);
   try {

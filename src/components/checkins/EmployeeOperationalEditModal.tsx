@@ -31,8 +31,15 @@ import {
   occupiedRoomKeysFromOtherActiveStays,
   roomOptionsForEmployeeRecentEdit,
 } from '@/lib/checkins/roomOccupancy';
-import { formatTime } from '@/lib/utils/formatTime';
 import { EMPLOYEE_ENTRY_ACCESS_HOURS } from '@/lib/checkins/employeeAccess';
+import ShiftSelect from '@/components/checkins/ShiftSelect';
+import {
+  employeeAllowedAssignedShifts,
+  getCurrentAssignedShift,
+  getPuertoRicoBusinessDate,
+  resolveEffectiveAssignedShift,
+  type AssignedShift,
+} from '@/lib/shifts/assignedShift';
 
 const COST_MAX = 1000;
 const AMOUNT_COLLECTED_MAX = 1000;
@@ -112,6 +119,7 @@ export default function EmployeeOperationalEditModal({
   const [quantity, setQuantity] = useState('');
   const [amountCollected, setAmountCollected] = useState('');
   const [notesFood, setNotesFood] = useState('');
+  const [assignedShift, setAssignedShift] = useState<AssignedShift | ''>('');
   const [carMakes, setCarMakes] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -160,6 +168,7 @@ export default function EmployeeOperationalEditModal({
   useEffect(() => {
     if (!checkin) return;
     setError(null);
+    setAssignedShift(resolveEffectiveAssignedShift(checkin));
     const room = checkin.checkInType !== 'food' && checkin.checkInType !== 'beer';
     if (room) {
       const splits = checkin.payment_splits;
@@ -284,13 +293,15 @@ export default function EmployeeOperationalEditModal({
     carPlate.trim().toUpperCase() !== (checkin?.car_plate ?? '').trim().toUpperCase() ||
     carMake.trim().toUpperCase() !== (checkin?.car_make ?? '').trim().toUpperCase() ||
     carColor !== normalizedStoredColor ||
-    noteRoom.trim() !== (checkin?.note ?? '').trim();
+    noteRoom.trim() !== (checkin?.note ?? '').trim() ||
+    assignedShift !== (checkin ? resolveEffectiveAssignedShift(checkin) : '');
 
   const hasChangesFood =
     itemId !== getFirstItemId(checkin ?? ({} as CheckIn)) ||
     qtyNum !== getFirstQuantity(checkin ?? ({} as CheckIn)) ||
     String(amountNum) !== String(getFirstAmountCollected(checkin ?? ({} as CheckIn))) ||
-    notesFood.trim() !== (checkin?.note ?? '').trim();
+    notesFood.trim() !== (checkin?.note ?? '').trim() ||
+    assignedShift !== (checkin ? resolveEffectiveAssignedShift(checkin) : '');
 
   const hasChanges = isRoom ? hasChangesRoom : hasChangesFood;
 
@@ -339,6 +350,7 @@ export default function EmployeeOperationalEditModal({
             car_make: carMake.trim(),
             car_color: carColor,
             note: noteRoom.trim().slice(0, NOTE_MAX_ROOM),
+            assigned_shift: assignedShift,
           }
         : {
             itemId,
@@ -346,6 +358,7 @@ export default function EmployeeOperationalEditModal({
             quantity: qtyNum,
             amountCollected: amountNum,
             notes: notesFood.trim().slice(0, NOTE_MAX_ITEM),
+            assigned_shift: assignedShift,
           };
 
       const res = await fetch(`/api/checkins/${checkin.id}/employee`, {
@@ -421,12 +434,20 @@ export default function EmployeeOperationalEditModal({
             <input type="text" readOnly value={checkin.date ?? ''} style={{ ...inputStyle, background: '#f9fafb' }} />
           </label>
           <label>
-            <div style={{ fontSize: 12, color: '#6b7280', marginBottom: 4 }}>{t('edit_field_time_readonly')}</div>
-            <input
-              type="text"
-              readOnly
-              value={formatTime(checkin.time) || checkin.time || ''}
-              style={{ ...inputStyle, background: '#f9fafb' }}
+            <div style={{ fontSize: 12, color: '#6b7280', marginBottom: 4 }}>{t('shift')}</div>
+            <ShiftSelect
+              value={assignedShift}
+              onChange={setAssignedShift}
+              disabled={checkin.date !== getPuertoRicoBusinessDate()}
+              disabledShifts={
+                checkin.date === getPuertoRicoBusinessDate()
+                  ? ([1, 2, 3] as AssignedShift[]).filter(
+                      (shift) => !employeeAllowedAssignedShifts(getCurrentAssignedShift()).includes(shift)
+                    )
+                  : []
+              }
+              t={t}
+              style={inputStyle}
             />
           </label>
           <label>

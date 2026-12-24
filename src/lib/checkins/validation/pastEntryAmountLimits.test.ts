@@ -14,7 +14,7 @@ function roomRaw(amount: number | { method: string; amount: number }[]) {
   return {
     room_id: 1,
     check_in_date: '2026-08-14',
-    check_in_time: '14:00',
+    assigned_shift: 2,
     staff_name: 'Derek Thach',
     receipt_number: '12345',
     payment_splits: JSON.stringify(splits),
@@ -24,7 +24,7 @@ function roomRaw(amount: number | { method: string; amount: number }[]) {
 function foodRaw(lineAmount: number, splits: { method: string; amount: number }[]) {
   return {
     date: '2026-08-14',
-    time: '14:00',
+    assigned_shift: 2,
     staff_name: 'Derek Thach',
     lineItems: JSON.stringify([
       { itemId: 'soda', itemLabel: 'Soda', quantitySold: 1, amountCollected: lineAmount },

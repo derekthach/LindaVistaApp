@@ -4,7 +4,9 @@ import { parsePaymentSplitsFromFirestore } from '@/lib/checkins/roomPaymentSplit
 export interface FoodBeerDraft {
   checkInType: 'food' | 'beer';
   date: string;
-  time: string;
+  time?: string;
+  assigned_shift: 1 | 2 | 3;
+  form_opened_date?: string;
   staff_name: string;
   lineItems: LineItem[];
   notes?: string;

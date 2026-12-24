@@ -56,6 +56,13 @@ export interface CheckIn {
   receipt_number: string;
   date: string;
   time: string;
+  /**
+   * Explicit operational shift: 1 = 12am–8am, 2 = 8am–4pm, 3 = 4pm–12am.
+   * Absent on legacy docs; reporting falls back to `time`.
+   */
+  assigned_shift?: 1 | 2 | 3;
+  /** Actual submission/entry clock time (America/Puerto_Rico HH:mm). */
+  entered_at?: string;
   room_id: number | string;
   cost: number;
   /** Room: legacy single method when payment_splits is absent. */

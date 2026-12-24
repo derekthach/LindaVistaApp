@@ -85,7 +85,7 @@ describe('validateAdminPastFoodBeerMulti multi-payment', () => {
     const result = validateAdminPastFoodBeerMulti(
       {
         date: '2026-07-01',
-        time: '14:30',
+        assigned_shift: 2,
         staff_name: 'Derek Thach',
         lineItems: JSON.stringify([
           { itemId: 'soda', itemLabel: 'Soda', quantitySold: 1, amountCollected: 19 },
@@ -112,7 +112,7 @@ describe('validateAdminPastFoodBeerMulti multi-payment', () => {
     const result = validateAdminPastFoodBeerMulti(
       {
         date: '2026-07-01',
-        time: '14:30',
+        assigned_shift: 2,
         staff_name: 'Derek Thach',
         lineItems: JSON.stringify([
           { itemId: 'soda', itemLabel: 'Soda', quantitySold: 1, amountCollected: 19 },

@@ -5,7 +5,7 @@
  */
 
 import type { CheckIn, CheckInType } from '@/types';
-import { getBucketIndex, timeToMinutes } from '@/lib/checkins/sectioning';
+import { getCheckinBucketIndex } from '@/lib/checkins/sectioning';
 import { formatReceiptNumber } from '@/lib/checkins/receipt';
 import {
   getCheckInPaymentMethodValues,
@@ -104,7 +104,7 @@ function receiptMatches(checkin: CheckIn, receiptFilter: string): boolean {
 }
 
 function shiftMatches(checkin: CheckIn, shift: '0' | '1' | '2'): boolean {
-  const idx = getBucketIndex(timeToMinutes(checkin.time));
+  const idx = getCheckinBucketIndex(checkin);
   return String(idx) === shift;
 }
 

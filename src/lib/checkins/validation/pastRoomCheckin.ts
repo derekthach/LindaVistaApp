@@ -8,16 +8,16 @@ import {
 } from '@/lib/checkins/roomPaymentSplits';
 import type { RoomPaymentSplit } from '@/types';
 import { parseReceiptsCapturedInput } from '@/lib/checkins/entryCount';
+import { parseAssignedShift, type AssignedShift } from '@/lib/shifts/assignedShift';
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const TIME_RE = /^\d{2}:\d{2}$/;
 
 export interface PastRoomCheckinValidationResult {
   valid: boolean;
-  errors: Partial<Record<'room_id' | 'check_in_date' | 'check_in_time' | 'staff_name' | 'receipt_number' | 'payment_splits' | 'total' | 'receipts_captured', string>>;
+  errors: Partial<Record<'room_id' | 'check_in_date' | 'assigned_shift' | 'staff_name' | 'receipt_number' | 'payment_splits' | 'total' | 'receipts_captured', string>>;
   room_id?: number | string;
   check_in_date?: string;
-  check_in_time?: string;
+  assigned_shift?: AssignedShift;
   staff_name?: string;
   receipt_number?: string;
   payment_splits?: RoomPaymentSplit[];
@@ -51,11 +51,9 @@ export function validatePastRoomCheckinAdmin(
     if (!d.isValid) errors.check_in_date = 'Invalid check-in date';
   }
 
-  const timeStr = raw.check_in_time != null ? String(raw.check_in_time).trim() : '';
-  if (!timeStr) {
-    errors.check_in_time = 'Check-in time is required';
-  } else if (!TIME_RE.test(timeStr)) {
-    errors.check_in_time = 'Invalid time format (HH:mm, 24-hour)';
+  const assignedShift = parseAssignedShift(raw.assigned_shift ?? raw.check_in_shift);
+  if (!assignedShift) {
+    errors.assigned_shift = 'Shift is required';
   }
 
   const staff = raw.staff_name != null ? String(raw.staff_name).trim() : '';
@@ -95,11 +93,11 @@ export function validatePastRoomCheckinAdmin(
   return {
     valid,
     errors,
-    ...(valid && normalizedReceipt && splitResult.splits && parsedRoomId != null && dateStr && timeStr && staff
+    ...(valid && normalizedReceipt && splitResult.splits && parsedRoomId != null && dateStr && assignedShift && staff
       ? {
           room_id: parsedRoomId,
           check_in_date: dateStr,
-          check_in_time: timeStr,
+          assigned_shift: assignedShift,
           staff_name: staff,
           receipt_number: normalizedReceipt,
           payment_splits: splitResult.splits,

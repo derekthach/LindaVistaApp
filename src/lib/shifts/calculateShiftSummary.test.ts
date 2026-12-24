@@ -69,6 +69,49 @@ describe('shift boundary attribution (half-open)', () => {
   });
 });
 
+describe('assigned shift attribution', () => {
+  it('moves revenue and cars with assigned shift while leaving turnovers on cleanedAt', () => {
+    const checkins: CheckIn[] = [
+      room({ receipt_number: '19', time: '16:10', cost: 50, assigned_shift: 2 }),
+    ];
+    const turnovers: RoomTurnoverRecord[] = [
+      {
+        id: 'stay-19',
+        checkedOutAt: atLocal(BUSINESS_DATE, 18, 0),
+        cleanedAt: atLocal(BUSINESS_DATE, 18, 5),
+      },
+    ];
+    const day = calculateShiftSummary({
+      businessDate: BUSINESS_DATE,
+      shift: 'day',
+      checkins,
+      turnovers,
+    });
+    const evening = calculateShiftSummary({
+      businessDate: BUSINESS_DATE,
+      shift: 'evening',
+      checkins,
+      turnovers,
+    });
+    expect(day.totalRevenue).toBe(50);
+    expect(day.totalCars).toBe(1);
+    expect(day.roomsTurnedOver).toBe(0);
+    expect(evening.totalRevenue).toBe(0);
+    expect(evening.totalCars).toBe(0);
+    expect(evening.roomsTurnedOver).toBe(1);
+  });
+
+  it('falls back to historical timestamp when assigned shift is absent', () => {
+    const checkins: CheckIn[] = [room({ receipt_number: '20', time: '16:10', cost: 40 })];
+    const evening = calculateShiftSummary({
+      businessDate: BUSINESS_DATE,
+      shift: 'evening',
+      checkins,
+    });
+    expect(evening.totalRevenue).toBe(40);
+  });
+});
+
 describe('calculateShiftSummary revenue and cars', () => {
   it('reuses Day Summary totalsToCents rules (room + food + beer, cars = room docs)', () => {
     const checkins: CheckIn[] = [

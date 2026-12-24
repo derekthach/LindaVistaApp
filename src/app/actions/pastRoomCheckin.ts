@@ -17,7 +17,7 @@ export async function submitPastRoomCheckinAction(
   const raw: Record<string, unknown> = {
     room_id: formData.get('room_id'),
     check_in_date: formData.get('check_in_date'),
-    check_in_time: formData.get('check_in_time'),
+    assigned_shift: formData.get('assigned_shift'),
     staff_name: formData.get('staff_name'),
     receipt_number: formData.get('receipt_number'),
     payment_splits: formData.get('payment_splits'),
@@ -44,7 +44,7 @@ export async function submitPastRoomCheckinAction(
     const id = await createPastRoomCheckin({
       room_id: validation.room_id!,
       check_in_date: validation.check_in_date!,
-      check_in_time: validation.check_in_time!,
+      assigned_shift: validation.assigned_shift!,
       staff_name: validation.staff_name!,
       receipt_number: validation.receipt_number,
       payment_splits: validation.payment_splits,

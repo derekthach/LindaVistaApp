@@ -112,13 +112,19 @@ export async function listRoomTurnoversForBusinessDate(
 }
 
 /**
- * Bounded check-in window for one completed shift: checkInAt in [shiftStart, shiftEnd).
+ * Check-ins for one business date. Assigned-shift overrides can place a receipt
+ * in a shift whose clock window does not contain `checkInAt`, so summaries must
+ * load the full business date and filter in memory.
  */
 export async function getShiftCheckinRecords(
-  shiftStart: Date,
-  shiftEnd: Date
+  _shiftStart: Date,
+  _shiftEnd: Date,
+  businessDate?: string
 ): Promise<CheckIn[]> {
-  return listCheckinsByInstantRange(shiftStart, shiftEnd);
+  if (businessDate) {
+    return listCheckinsByDateRange(businessDate, businessDate);
+  }
+  return listCheckinsByInstantRange(_shiftStart, _shiftEnd);
 }
 
 /** Derive turnover records from already-normalized check-ins that carry ISO checkout fields. */
@@ -187,7 +193,7 @@ export async function generateAndSaveShiftSummaryForPeriod(
   const [checkins, turnovers] = await Promise.all([
     input.checkins != null
       ? Promise.resolve(input.checkins)
-      : listCheckinsByInstantRange(window.shiftStart, window.shiftEnd),
+      : listCheckinsByDateRange(businessDate, businessDate),
     input.turnovers != null
       ? Promise.resolve(input.turnovers)
       : listRoomTurnoversByCleanedAtRange(window.shiftStart, window.shiftEnd),

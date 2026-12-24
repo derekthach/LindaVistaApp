@@ -15,7 +15,9 @@ export type RoomCheckinDraftRestore = {
   room_id: RoomId | '';
   receipt_number: string;
   date: string;
-  time: string;
+  time?: string;
+  assigned_shift: 1 | 2 | 3;
+  form_opened_date?: string;
   car_plate: string;
   car_make: string;
   car_color: string;
@@ -89,6 +91,12 @@ export function readRoomCheckinDraftFromSession(): RoomCheckinDraftRestore | nul
     receipt_number: String(record.receipt_number ?? ''),
     date: String(record.date ?? ''),
     time: String(record.time ?? ''),
+    assigned_shift: (Number(record.assigned_shift) === 1 ||
+    Number(record.assigned_shift) === 2 ||
+    Number(record.assigned_shift) === 3
+      ? (Number(record.assigned_shift) as 1 | 2 | 3)
+      : 1),
+    form_opened_date: String(record.form_opened_date ?? record.date ?? ''),
     car_plate: String(record.car_plate ?? ''),
     car_make: String(record.car_make ?? ''),
     car_color: normalizeCarColorKey(String(record.car_color ?? '')),

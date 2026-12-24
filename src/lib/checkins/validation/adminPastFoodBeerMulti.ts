@@ -10,16 +10,16 @@ import {
 } from '@/lib/checkins/roomPaymentSplits';
 import { parseLineItemsFromUnknown, normalizeSubmittedFoodBeerLineItems } from '@/lib/checkins/lineItemsPayload';
 import { parseReceiptsCapturedInput } from '@/lib/checkins/entryCount';
+import { parseAssignedShift, type AssignedShift } from '@/lib/shifts/assignedShift';
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const TIME_RE = /^\d{2}:\d{2}$/;
 const NOTES_MAX = 250;
 
 export interface AdminPastFoodBeerMultiResult {
   valid: boolean;
   error?: string;
   date?: string;
-  time?: string;
+  assigned_shift?: AssignedShift;
   staff_name?: string;
   lineItems?: LineItem[];
   payment_method?: string;
@@ -50,13 +50,9 @@ export function validateAdminPastFoodBeerMulti(
     return { valid: false, error: 'Invalid date' };
   }
 
-  const timeStr = raw.time != null ? String(raw.time).trim() : '';
-  const timeHm = timeStr.slice(0, 5);
-  if (!timeStr) {
-    return { valid: false, error: 'Time is required' };
-  }
-  if (!TIME_RE.test(timeHm)) {
-    return { valid: false, error: 'Invalid time format (HH:mm, 24-hour)' };
+  const assignedShift = parseAssignedShift(raw.assigned_shift ?? raw.shift);
+  if (!assignedShift) {
+    return { valid: false, error: 'Shift is required' };
   }
 
   const staff = raw.staff_name != null ? String(raw.staff_name).trim() : '';
@@ -151,7 +147,7 @@ export function validateAdminPastFoodBeerMulti(
   return {
     valid: true,
     date: dateStr,
-    time: timeHm,
+    assigned_shift: assignedShift,
     staff_name: staff,
     lineItems: normalized,
     payment_method: splitResult.splits[0].method,

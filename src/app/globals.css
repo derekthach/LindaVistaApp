@@ -378,69 +378,141 @@ textarea {
 }
 
 .checkins-table--admin {
-  min-width: 880px;
+  min-width: 1080px;
+}
+
+.checkins-table--admin th,
+.checkins-table--admin td {
+  vertical-align: top;
+  overflow-wrap: break-word;
+  word-wrap: break-word;
+}
+
+.checkins-table--admin th {
+  white-space: normal;
+}
+
+.checkins-table--admin .checkins-col-receipt,
+.checkins-table--admin .checkins-col-date,
+.checkins-table--admin .checkins-col-shift,
+.checkins-table--admin .checkins-col-time,
+.checkins-table--admin .checkins-col-total {
+  white-space: nowrap;
+}
+
+.checkins-table--admin .checkins-col-total {
+  text-align: right;
+}
+
+.checkins-table--admin .checkins-col-type,
+.checkins-table--admin .checkins-col-staff,
+.checkins-table--admin .checkins-col-payment {
+  white-space: normal;
 }
 
 .checkins-table--employee {
   min-width: 680px;
 }
 
+.checkins-table--employee th,
+.checkins-table--employee td {
+  vertical-align: top;
+  overflow-wrap: break-word;
+  word-wrap: break-word;
+}
+
+.checkins-table--employee th {
+  white-space: normal;
+}
+
+.employee-recent-datetime {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  line-height: 1.35;
+  min-width: 0;
+}
+
+.employee-recent-datetime-date,
+.employee-recent-datetime-shift {
+  font-weight: 500;
+}
+
+.employee-recent-datetime-date,
+.employee-recent-datetime-time {
+  white-space: nowrap;
+}
+
+.employee-recent-datetime-time {
+  font-size: 12px;
+  color: #6b7280;
+  font-weight: 500;
+}
+
 @media (min-width: 769px) {
   .checkins-table--admin,
   .checkins-table--employee {
     table-layout: fixed;
+  }
+
+  .checkins-table--employee {
     min-width: 0;
   }
 }
 
 .checkins-table--admin th:nth-child(1),
 .checkins-table--admin td:nth-child(1) {
-  min-width: 64px;
+  min-width: 76px;
 }
 
 .checkins-table--admin th:nth-child(2),
 .checkins-table--admin td:nth-child(2) {
-  min-width: 90px;
+  min-width: 96px;
 }
 
 .checkins-table--admin th:nth-child(3),
 .checkins-table--admin td:nth-child(3) {
-  min-width: 72px;
+  min-width: 76px;
 }
 
 .checkins-table--admin th:nth-child(4),
 .checkins-table--admin td:nth-child(4) {
-  min-width: 72px;
+  min-width: 108px;
 }
 
 .checkins-table--admin th:nth-child(5),
 .checkins-table--admin td:nth-child(5) {
-  min-width: 80px;
+  min-width: 120px;
 }
 
 .checkins-table--admin th:nth-child(6),
 .checkins-table--admin td:nth-child(6) {
-  min-width: 120px;
+  min-width: 88px;
 }
 
 .checkins-table--admin th:nth-child(7),
 .checkins-table--admin td:nth-child(7) {
-  min-width: 130px;
+  min-width: 140px;
 }
 
 .checkins-table--admin th:nth-child(8),
 .checkins-table--admin td:nth-child(8) {
-  min-width: 72px;
+  min-width: 120px;
 }
 
 .checkins-table--admin th:nth-child(9),
 .checkins-table--admin td:nth-child(9) {
-  min-width: 116px;
+  min-width: 72px;
+}
+
+.checkins-table--admin th:nth-child(10),
+.checkins-table--admin td:nth-child(10) {
+  min-width: 112px;
 }
 
 .checkins-table--employee th:nth-child(1),
 .checkins-table--employee td:nth-child(1) {
-  min-width: 130px;
+  min-width: 148px;
 }
 
 .checkins-table--employee th:nth-child(2),

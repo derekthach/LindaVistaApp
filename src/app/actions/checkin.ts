@@ -3,7 +3,7 @@
 import { redirect } from 'next/navigation';
 import { requireAuth } from '@/server/auth/session';
 import { isGuestEmployeeUsername } from '@/lib/auth/guestEmployee';
-import { createCheckin, createSimpleCheckin } from '@/lib/server/checkinsRepo';
+import { createCheckin, createSimpleCheckin, type CreateCheckinInput } from '@/lib/server/checkinsRepo';
 import { validateSimpleCheckin } from '@/lib/checkins/validation';
 import { validateRoomCheckin, normalizeReceipt } from '@/lib/checkins/validation/room';
 import { parseRoomOptionValue } from '@/lib/checkins/rooms';
@@ -14,6 +14,7 @@ import type { CheckIn, LineItem, SummarizedItem } from '@/types';
 import type { FoodBeerDraft } from '@/lib/checkins/draft';
 import { logError, logInfo } from '@/lib/server/log';
 import { isValidRoomSubmissionKey } from '@/lib/checkins/roomSubmissionKey';
+import { parseAssignedShift, validateLiveShiftSubmission } from '@/lib/shifts/assignedShift';
 
 export type RoomCheckinActionResult =
   | { success: true }
@@ -49,7 +50,8 @@ export async function submitCheckinAction(formData: FormData): Promise<RoomCheck
     room_id: formData.get('room_id'),
     receipt_number: formData.get('receipt_number'),
     date: formData.get('date'),
-    time: formData.get('time'),
+    assigned_shift: formData.get('assigned_shift'),
+    form_opened_date: formData.get('form_opened_date') ?? formData.get('date'),
     cost: formData.get('cost'),
     payment_method: formData.get('payment_method'),
     payment_splits: formData.get('payment_splits'),
@@ -78,6 +80,15 @@ export async function submitCheckinAction(formData: FormData): Promise<RoomCheck
     };
   }
 
+  const liveShift = validateLiveShiftSubmission({
+    role: session.role === 'employee' ? 'employee' : 'admin',
+    assignedShift: raw.assigned_shift,
+    formOpenedDate: String(raw.form_opened_date ?? raw.date ?? ''),
+  });
+  if (!liveShift.ok) {
+    return { success: false, error: liveShift.error };
+  }
+
   const receiptPadded = normalizeReceipt(String(raw.receipt_number ?? ''))!;
   const carPlate = String(raw.car_plate ?? '').trim().toUpperCase().slice(0, 10);
   const carMake = String(raw.car_make ?? '').trim().toUpperCase().slice(0, 30);
@@ -98,11 +109,13 @@ export async function submitCheckinAction(formData: FormData): Promise<RoomCheck
     : Number(raw.cost);
 
   const staffName = String(raw.staff_name).trim();
-  const data: Omit<CheckIn, 'checkin_id'> = {
+  const data: CreateCheckinInput = {
     room_id: parseRoomOptionValue(String(raw.room_id ?? '1')),
     receipt_number: receiptPadded,
-    date: String(raw.date).trim(),
-    time: String(raw.time).trim(),
+    date: liveShift.businessDate,
+    time: '',
+    assigned_shift: liveShift.assignedShift,
+    form_opened_date: String(raw.form_opened_date ?? raw.date ?? ''),
     cost: totalCollected,
     payment_method: resolvedSplits
       ? resolvedSplits[0].method
@@ -148,7 +161,8 @@ export async function submitSimpleCheckinAction(
   const guestEmployee = session.role === 'employee' && isGuestEmployeeUsername(session.username);
 
   const date = (formData.get('date') as string)?.trim();
-  const time = (formData.get('time') as string)?.trim();
+  const assigned_shift = parseAssignedShift(formData.get('assigned_shift'));
+  const form_opened_date = ((formData.get('form_opened_date') as string) ?? date)?.trim();
   const staff_name =
     session.role === 'employee'
       ? guestEmployee
@@ -174,7 +188,7 @@ export async function submitSimpleCheckinAction(
 
   const validation = validateSimpleCheckin({
     date: date ?? '',
-    time: time ?? '',
+    assigned_shift,
     staff_name: staff_name ?? '',
     checkInType,
     lineItems,
@@ -190,9 +204,17 @@ export async function submitSimpleCheckinAction(
     };
   }
 
+  const liveShift = validateLiveShiftSubmission({
+    role: session.role === 'employee' ? 'employee' : 'admin',
+    assignedShift: assigned_shift,
+    formOpenedDate: form_opened_date,
+  });
+  if (!liveShift.ok) return { error: liveShift.error };
+
   await createSimpleCheckin(checkInType, {
-    date: date!,
-    time: time!,
+    date: liveShift.businessDate,
+    assigned_shift: liveShift.assignedShift,
+    form_opened_date,
     staff_name: staff_name!,
     lineItems,
     summarizedItems,
@@ -226,7 +248,7 @@ export async function confirmFoodBeerCheckinAction(
 
   const validation = validateSimpleCheckin({
     date: draft.date,
-    time: draft.time,
+    assigned_shift: draft.assigned_shift,
     staff_name,
     checkInType: draft.checkInType,
     lineItems: draft.lineItems,
@@ -246,10 +268,18 @@ export async function confirmFoodBeerCheckinAction(
   const payment_splits = validation.payment_splits ?? draft.payment_splits;
   const payment_method = payment_splits?.[0]?.method ?? draft.payment_method;
 
+  const liveShift = validateLiveShiftSubmission({
+    role: session.role === 'employee' ? 'employee' : 'admin',
+    assignedShift: draft.assigned_shift,
+    formOpenedDate: draft.form_opened_date ?? draft.date,
+  });
+  if (!liveShift.ok) return { error: liveShift.error };
+
   const summarizedItems = summarizeLineItems(draft.lineItems);
   await createSimpleCheckin(draft.checkInType, {
-    date: draft.date,
-    time: draft.time,
+    date: liveShift.businessDate,
+    assigned_shift: liveShift.assignedShift,
+    form_opened_date: draft.form_opened_date ?? draft.date,
     staff_name,
     lineItems: draft.lineItems,
     summarizedItems,

@@ -17,7 +17,7 @@ export async function submitPastBeerAction(
 
   const raw: Record<string, unknown> = {
     date: formData.get('date'),
-    time: formData.get('time'),
+    assigned_shift: formData.get('assigned_shift'),
     staff_name: formData.get('staff_name'),
     lineItems: formData.get('lineItems'),
     payment_splits: formData.get('payment_splits'),
@@ -40,7 +40,7 @@ export async function submitPastBeerAction(
   try {
     const id = await createPastBeerCheckin({
       date: validation.date!,
-      time: validation.time!,
+      assigned_shift: validation.assigned_shift!,
       staff_name: validation.staff_name!,
       lineItems: validation.lineItems,
       payment_method: validation.payment_method!,

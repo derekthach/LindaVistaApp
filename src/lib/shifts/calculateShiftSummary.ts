@@ -1,12 +1,12 @@
 import type { CheckIn } from '@/types';
 import { totalsToCents } from '@/lib/checkins/sectioning';
 import {
-  getShiftIdForTimeHHmm,
   getShiftWindow,
   isInstantInHalfOpenRange,
   type ShiftId,
   SHIFT_TIMEZONE,
 } from './definitions';
+import { resolveEffectiveShiftId } from './assignedShift';
 import type { RoomTurnoverRecord, ShiftSummary } from './types';
 
 export type CalculateShiftSummaryInput = {
@@ -14,7 +14,7 @@ export type CalculateShiftSummaryInput = {
   shift: ShiftId;
   /**
    * Check-ins already scoped to (or including) the business date.
-   * Revenue and cars use check-in wall time (`time`) with half-open shift buckets.
+   * Revenue and cars use the effective assigned shift (stored shift, else historical timestamp).
    * Does not perform Firestore reads.
    */
   checkins: CheckIn[];
@@ -33,7 +33,7 @@ export function calculateShiftSummary(input: CalculateShiftSummaryInput): ShiftS
   const { businessDate, shift, checkins, turnovers = [] } = input;
   const window = getShiftWindow(businessDate, shift);
 
-  const shiftCheckins = checkins.filter((c) => getShiftIdForTimeHHmm(c.time) === shift);
+  const shiftCheckins = checkins.filter((c) => resolveEffectiveShiftId(c) === shift);
   const money = totalsToCents(shiftCheckins);
 
   const roomsTurnedOver = countRoomsTurnedOverInWindow(turnovers, window.shiftStart, window.shiftEnd);

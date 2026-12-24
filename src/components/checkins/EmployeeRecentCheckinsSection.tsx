@@ -20,9 +20,15 @@ import {
 } from '@/lib/checkins/staffDisplay';
 import EmployeeOperationalEditModal from '@/components/checkins/EmployeeOperationalEditModal';
 import PaymentMethodTags from '@/components/checkins/PaymentMethodTags';
+import { DateTime } from 'luxon';
 import { formatTime } from '@/lib/utils/formatTime';
 import { paymentMethodTotalsToCents, totalsToCents } from '@/lib/checkins/sectioning';
 import { EMPLOYEE_ENTRY_ACCESS_HOURS } from '@/lib/checkins/employeeAccess';
+import {
+  resolveEffectiveAssignedShift,
+  type AssignedShift,
+} from '@/lib/shifts/assignedShift';
+import { shiftLabelKey } from '@/components/checkins/ShiftSelect';
 
 function centsToCurrency(cents: number, language: 'en' | 'es'): string {
   return new Intl.NumberFormat(language === 'es' ? 'es-PR' : 'en-US', {
@@ -44,6 +50,40 @@ function orDash(value: string | undefined): string {
 function displayTime(value: string | undefined): string {
   const formatted = formatTime(value);
   return formatted || orDash(value);
+}
+
+function formatReceiptDate(date: string | undefined, language: 'en' | 'es'): string {
+  const raw = (date ?? '').trim();
+  if (!raw) return '—';
+  const dt = DateTime.fromISO(raw, { zone: 'America/Puerto_Rico' });
+  if (!dt.isValid) return raw;
+  return dt.setLocale(language === 'es' ? 'es' : 'en').toFormat('MMM d, yyyy');
+}
+
+function shiftShortLabelKey(shift: AssignedShift): TranslationKey {
+  if (shift === 1) return 'shift_1_short';
+  if (shift === 2) return 'shift_2_short';
+  return 'shift_3_short';
+}
+
+function DateShiftCell({
+  checkin,
+  language,
+  t,
+}: {
+  checkin: CheckIn;
+  language: 'en' | 'es';
+  t: (key: TranslationKey) => string;
+}) {
+  return (
+    <div className="employee-recent-datetime">
+      <div className="employee-recent-datetime-date">{formatReceiptDate(checkin.date, language)}</div>
+      <div className="employee-recent-datetime-shift">
+        {t(shiftShortLabelKey(resolveEffectiveAssignedShift(checkin)))}
+      </div>
+      <div className="employee-recent-datetime-time">{displayTime(checkin.time)}</div>
+    </div>
+  );
 }
 
 function typeCell(checkin: CheckIn, t: (key: TranslationKey) => string): string {
@@ -113,7 +153,9 @@ function RecentCheckinDetails({
               <dd style={{ margin: 0, ...valueStyle }}>{formatRoomDisplay(checkin.room_id, t('room'))}</dd>
               <dt style={labelStyle}>{t('date')}</dt>
               <dd style={{ margin: 0, ...valueStyle }}>{orDash(checkin.date)}</dd>
-              <dt style={labelStyle}>{t('time')}</dt>
+              <dt style={labelStyle}>{t('shift')}</dt>
+              <dd style={{ margin: 0, ...valueStyle }}>{t(shiftLabelKey(resolveEffectiveAssignedShift(checkin)))}</dd>
+              <dt style={labelStyle}>{t('table_time_entered')}</dt>
               <dd style={{ margin: 0, ...valueStyle }}>{displayTime(checkin.time)}</dd>
               <dt style={labelStyle}>{t('label_staff_checkin')}</dt>
               <dd style={{ margin: 0, ...valueStyle }}>{formatStaffDisplayForCheckinsTable(checkin)}</dd>
@@ -330,19 +372,19 @@ export default function EmployeeRecentCheckinsSection({
             <div className="checkins-table-scroll">
             <table className="checkins-table checkins-table--employee">
               <colgroup>
+                <col style={{ width: '22%' }} />
+                <col style={{ width: '12%' }} />
+                <col style={{ width: '22%' }} />
                 <col style={{ width: '16%' }} />
                 <col style={{ width: '10%' }} />
-                <col style={{ width: '28%' }} />
-                <col style={{ width: '18%' }} />
-                <col style={{ width: '10%' }} />
-                <col style={{ width: '160px' }} />
+                <col style={{ width: '168px' }} />
               </colgroup>
               <thead>
                 <tr>
-                  <th style={{ whiteSpace: 'nowrap' }}>
+                  <th>
                     {t('employee_recent_col_time')}
                   </th>
-                  <th style={{ whiteSpace: 'nowrap' }}>
+                  <th>
                     {t('employee_recent_col_type')}
                   </th>
                   <th>
@@ -351,10 +393,10 @@ export default function EmployeeRecentCheckinsSection({
                   <th>
                     {t('payment_method')}
                   </th>
-                  <th style={{ whiteSpace: 'nowrap' }}>
+                  <th>
                     {t('employee_recent_col_total')}
                   </th>
-                  <th className="checkins-col-actions" style={{ whiteSpace: 'nowrap' }}>
+                  <th className="checkins-col-actions">
                     {t('employee_recent_col_actions')}
                   </th>
                 </tr>
@@ -363,35 +405,30 @@ export default function EmployeeRecentCheckinsSection({
                 {checkins.map((c) => {
                   const rowId = stableCheckinRowId(c);
                   const expanded = expandedId === rowId;
-                  const timeShown = `${c.date ?? ''} ${displayTime(c.time)}`.trim();
                   return (
                     <Fragment key={rowId}>
                       <tr style={{ borderBottom: '1px solid #f3f4f6' }}>
-                        <td style={{ padding: '8px 6px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
-                          {orDash(timeShown)}
+                        <td style={{ padding: '10px 8px' }}>
+                          <DateShiftCell checkin={c} language={language} t={t} />
                         </td>
-                        <td style={{ padding: '8px 6px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
+                        <td style={{ padding: '10px 8px' }}>
                           {typeCell(c, t)}
                         </td>
                         <td
                           style={{
-                            padding: '8px 6px',
-                            verticalAlign: 'middle',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            whiteSpace: 'nowrap',
+                            padding: '10px 8px',
                           }}
                           title={summaryCell(c, t)}
                         >
                           {summaryCell(c, t)}
                         </td>
-                        <td style={{ padding: '8px 6px', verticalAlign: 'middle' }}>
+                        <td style={{ padding: '10px 8px' }}>
                           <PaymentMethodTags checkin={c} t={t} />
                         </td>
-                        <td style={{ padding: '8px 6px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
+                        <td style={{ padding: '10px 8px', whiteSpace: 'nowrap' }}>
                           {roomTotalDisplay(c)}
                         </td>
-                        <td className="checkins-col-actions" style={{ padding: '8px 6px', verticalAlign: 'middle' }}>
+                        <td className="checkins-col-actions" style={{ padding: '10px 8px' }}>
                           <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end', flexWrap: 'nowrap' }}>
                             <Button type="button" variant="ghost" onClick={() => toggleExpanded(c)}>
                               {expanded ? t('employee_recent_action_hide') : t('employee_recent_action_view')}

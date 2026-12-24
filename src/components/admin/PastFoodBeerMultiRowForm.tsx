@@ -4,6 +4,8 @@ import { useActionState, useCallback, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { TranslationKey } from '@/lib/i18n/translations';
 import { useTranslation } from '@/lib/i18n/useTranslation';
+import ShiftSelect from '@/components/checkins/ShiftSelect';
+import type { AssignedShift } from '@/lib/shifts/assignedShift';
 import Button from '@/components/Button';
 import type { ItemOption } from '@/lib/checkins/items';
 import { validateSimpleCheckin } from '@/lib/checkins/validation';
@@ -62,7 +64,7 @@ export default function PastFoodBeerMultiRowForm({
   const [state, formAction, isPending] = useActionState(submitAction, {});
 
   const [date, setDate] = useState('');
-  const [time, setTime] = useState('');
+  const [assignedShift, setAssignedShift] = useState<AssignedShift | ''>('');
   const [staffName, setStaffName] = useState('');
   const [notes, setNotes] = useState('');
   const [receiptsCaptured, setReceiptsCaptured] = useState('');
@@ -155,7 +157,7 @@ export default function PastFoodBeerMultiRowForm({
   const validation = useMemo(() => {
     const base = validateSimpleCheckin({
       date,
-      time,
+      assigned_shift: assignedShift,
       staff_name: staffName,
       checkInType,
       lineItems: lineItemsForValidation,
@@ -178,7 +180,7 @@ export default function PastFoodBeerMultiRowForm({
       Object.keys(base.lineItemErrors ?? {}).length === 0 &&
       splitValidation.valid;
     return { ...base, errors, valid };
-  }, [date, time, staffName, checkInType, lineItemsForValidation, notes, splitValidation]);
+  }, [date, assignedShift, staffName, checkInType, lineItemsForValidation, notes, splitValidation]);
 
   const displayErrors = validation.errors;
   const displayLineItemErrors = validation.lineItemErrors ?? {};
@@ -284,17 +286,16 @@ export default function PastFoodBeerMultiRowForm({
             )}
           </label>
           <label style={{ margin: 0, minWidth: 0 }}>
-            <div style={{ fontSize: 12, color: '#6b7280', marginBottom: 4 }}>{t('time')}</div>
-            <input
-              type="time"
-              name="time"
-              value={time}
-              onChange={(e) => setTime(e.target.value)}
+            <div style={{ fontSize: 12, color: '#6b7280', marginBottom: 4 }}>{t('shift')}</div>
+            <ShiftSelect
+              name="assigned_shift"
+              value={assignedShift}
+              onChange={setAssignedShift}
+              t={t}
               style={inputStyle}
-              required
             />
-            {submitAttempted && displayErrors.time && (
-              <div style={{ fontSize: 12, color: '#b91c1c', marginTop: 4 }}>{msg(displayErrors.time)}</div>
+            {submitAttempted && displayErrors.assigned_shift && (
+              <div style={{ fontSize: 12, color: '#b91c1c', marginTop: 4 }}>{msg(displayErrors.assigned_shift)}</div>
             )}
           </label>
         </div>

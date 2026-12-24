@@ -20,6 +20,8 @@ import {
   ADMIN_PAST_ENTRY_PAYMENT_SPLIT_OPTIONS,
 } from '@/lib/checkins/roomPaymentSplits';
 import { useTranslation } from '@/lib/i18n/useTranslation';
+import ShiftSelect from '@/components/checkins/ShiftSelect';
+import type { AssignedShift } from '@/lib/shifts/assignedShift';
 
 const inputStyle: React.CSSProperties = {
   width: '100%',
@@ -36,7 +38,7 @@ export default function PastRoomCheckinForm({ staffNames }: { staffNames: string
 
   const [roomId, setRoomId] = useState<number | string>(0);
   const [checkInDate, setCheckInDate] = useState('');
-  const [checkInTime, setCheckInTime] = useState('');
+  const [assignedShift, setAssignedShift] = useState<AssignedShift | ''>('');
   const [staffName, setStaffName] = useState('');
   const [receiptNumber, setReceiptNumber] = useState('');
   const [receiptsCaptured, setReceiptsCaptured] = useState('');
@@ -156,14 +158,13 @@ export default function PastRoomCheckinForm({ staffNames }: { staffNames: string
 
         <div style={fieldGridStyle}>
           <label style={{ margin: 0, minWidth: 0 }}>
-            <div style={{ fontSize: 12, color: '#6b7280', marginBottom: 4 }}>{t('past_room_field_checkin_time')}</div>
-            <input
-              type="time"
-              name="check_in_time"
-              value={checkInTime}
-              onChange={(e) => setCheckInTime(e.target.value)}
+            <div style={{ fontSize: 12, color: '#6b7280', marginBottom: 4 }}>{t('shift')}</div>
+            <ShiftSelect
+              name="assigned_shift"
+              value={assignedShift}
+              onChange={setAssignedShift}
+              t={t}
               style={inputStyle}
-              required
             />
           </label>
 
@@ -230,7 +231,7 @@ export default function PastRoomCheckinForm({ staffNames }: { staffNames: string
             isPending ||
             !paymentSplitsJson ||
             !checkInDate ||
-            !checkInTime ||
+            !assignedShift ||
             !staffName.trim() ||
             !receiptNumber.trim() ||
             liveTotal == null ||

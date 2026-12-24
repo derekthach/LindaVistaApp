@@ -1,6 +1,7 @@
 import type { CheckInType } from './types';
 import type { LineItem, RoomPaymentSplit } from '@/types';
 import { hasStoredPaymentMethodSingle } from '@/lib/checkins/paymentMethods';
+import { parseAssignedShift } from '@/lib/shifts/assignedShift';
 import {
   FOOD_BEER_PAYMENT_SPLIT_OPTIONS,
   roundMoney,
@@ -22,6 +23,7 @@ export const VALIDATION_CODES = {
   notesMax: 'notesMax',
   requiredDate: 'requiredDate',
   requiredTime: 'requiredTime',
+  requiredShift: 'requiredShift',
   invalidCheckInType: 'invalidCheckInType',
   requiredPaymentMethod: 'requiredPaymentMethod',
 } as const;
@@ -41,7 +43,8 @@ export type FoodBeerLineItemAmountLimits = {
 
 export interface SimpleCheckinFormValues {
   date: string;
-  time: string;
+  time?: string;
+  assigned_shift?: unknown;
   staff_name: string;
   checkInType: CheckInType;
   lineItems: LineItem[];
@@ -143,8 +146,10 @@ export function validateSimpleCheckin(values: SimpleCheckinFormValues): Validati
   if (!values.date?.trim()) {
     errors.date = VALIDATION_CODES.requiredDate;
   }
-  if (!values.time?.trim()) {
-    errors.time = VALIDATION_CODES.requiredTime;
+  if (!parseAssignedShift(values.assigned_shift) && !values.time?.trim()) {
+    errors.assigned_shift = VALIDATION_CODES.requiredShift;
+  } else if (values.assigned_shift != null && values.assigned_shift !== '' && !parseAssignedShift(values.assigned_shift)) {
+    errors.assigned_shift = VALIDATION_CODES.requiredShift;
   }
   if (!values.staff_name?.trim()) {
     errors.staff_name = VALIDATION_CODES.requiredStaff;

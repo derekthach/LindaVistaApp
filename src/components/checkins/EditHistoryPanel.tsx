@@ -43,6 +43,7 @@ const FIELD_LABEL_KEYS: Record<string, TranslationKey> = {
   quantity: 'diff_label_quantity',
   amountCollected: 'diff_label_amount_collected',
   roomCheckout: 'edit_history_field_room_checkout',
+  assignedShift: 'diff_label_assigned_shift',
 };
 
 function formatDiffValue(
@@ -59,6 +60,13 @@ function formatDiffValue(
       if (s === 'beer') return t('table_type_beer');
       if (s === 'room') return t('table_type_room');
       return s || unknownLabel;
+    }
+    case 'assignedShift': {
+      const n = Number(value);
+      if (n === 1) return t('shift_1');
+      if (n === 2) return t('shift_2');
+      if (n === 3) return t('shift_3');
+      return String(value);
     }
     case 'checkInAt': {
       const s = String(value ?? '').trim();

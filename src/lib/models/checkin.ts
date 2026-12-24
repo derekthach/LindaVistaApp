@@ -9,6 +9,7 @@ import {
   roundMoney,
 } from '@/lib/checkins/roomPaymentSplits';
 import { normalizeStoredReceiptsCaptured } from '@/lib/checkins/entryCount';
+import { parseAssignedShift } from '@/lib/shifts/assignedShift';
 
 export type { CheckIn };
 
@@ -176,10 +177,15 @@ export function normalizeCheckin(id: string, data: Record<string, unknown>): Che
   }
 
   let past_entry_system_created_at: string | undefined;
+  const createdRaw = data.createdAt;
   if (isPastEntry) {
-    const createdRaw = data.createdAt;
     past_entry_system_created_at = formatCheckoutTs(createdRaw);
   }
+  const createdDate = timestampToDate(createdRaw);
+  const enteredAt = createdDate
+    ? DateTime.fromJSDate(createdDate, { zone: 'America/Puerto_Rico' }).toFormat('HH:mm')
+    : time;
+  const assignedShift = parseAssignedShift(data.assignedShift);
 
   const employeeId =
     typeof data.employeeId === 'string' && data.employeeId.trim() ? data.employeeId.trim() : undefined;
@@ -203,6 +209,8 @@ export function normalizeCheckin(id: string, data: Record<string, unknown>): Che
     receipt_number: String(receiptNumber),
     date,
     time,
+    ...(assignedShift ? { assigned_shift: assignedShift } : {}),
+    entered_at: enteredAt,
     room_id: isRoom
       ? data.roomId != null && data.roomId !== ''
         ? typeof data.roomId === 'number'

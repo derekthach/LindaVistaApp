@@ -27,6 +27,13 @@ import { getAvailableRoomOptions } from '@/lib/checkins/roomOccupancy';
 import StaffDropdown from '@/components/checkins/StaffDropdown';
 import ManualStaffNameField from '@/components/checkins/ManualStaffNameField';
 import CarMakeCombobox from '@/components/checkins/CarMakeCombobox';
+import ShiftSelect from '@/components/checkins/ShiftSelect';
+import {
+  employeeAllowedAssignedShifts,
+  getCurrentAssignedShift,
+  getPuertoRicoBusinessDate,
+  type AssignedShift,
+} from '@/lib/shifts/assignedShift';
 
 const ZONE = 'America/Puerto_Rico';
 const PLATE_MAX = 10;
@@ -40,7 +47,8 @@ type FormState = {
   room_id: number | string | '';
   receipt_number: string;
   date: string;
-  time: string;
+  assigned_shift: AssignedShift | '';
+  form_opened_date: string;
   car_plate: string;
   car_make: string;
   car_color: string;
@@ -52,7 +60,8 @@ const defaultState: FormState = {
   room_id: '',
   receipt_number: '',
   date: '',
-  time: '',
+  assigned_shift: '',
+  form_opened_date: '',
   car_plate: '',
   car_make: '',
   car_color: CAR_COLORS[0]?.key ?? 'black',
@@ -97,7 +106,8 @@ function CheckinFormContent({
       room_id: draft.room_id,
       receipt_number: draft.receipt_number,
       date: draft.date,
-      time: draft.time,
+      assigned_shift: draft.assigned_shift,
+      form_opened_date: draft.form_opened_date ?? draft.date,
       car_plate: draft.car_plate,
       car_make: draft.car_make,
       car_color: draft.car_color,
@@ -124,10 +134,12 @@ function CheckinFormContent({
       });
 
     const now = DateTime.now().setZone(ZONE);
+    const openedDate = now.toISODate() ?? '';
     setForm((f) => ({
       ...f,
-      date: now.toISODate() ?? '',
-      time: now.toFormat('HH:mm'),
+      date: openedDate,
+      form_opened_date: openedDate,
+      assigned_shift: getCurrentAssignedShift(now),
     }));
   }, []);
 
@@ -146,7 +158,7 @@ function CheckinFormContent({
       room_id: form.room_id,
       receipt_number: form.receipt_number.trim(),
       date: form.date.trim(),
-      time: form.time.trim(),
+      assigned_shift: form.assigned_shift,
       payment_splits: JSON.stringify(splitsPayload),
       car_plate: form.car_plate.trim(),
       car_make: form.car_make.trim(),
@@ -157,7 +169,9 @@ function CheckinFormContent({
   }, [form, paymentRows]);
 
   const validation = validateRoomCheckin(rawForValidation());
-  const isValid = validation.valid;
+  const dateStale =
+    Boolean(form.form_opened_date) && form.form_opened_date !== getPuertoRicoBusinessDate();
+  const isValid = validation.valid && !dateStale;
 
   const showError = useCallback(
     (field: keyof FormState | 'payment_splits') =>
@@ -287,7 +301,8 @@ function CheckinFormContent({
         room_id: String(form.room_id),
         receipt_number: normalizeReceipt(form.receipt_number) ?? form.receipt_number,
         date: form.date.trim(),
-        time: form.time.trim(),
+        assigned_shift: String(form.assigned_shift),
+        form_opened_date: form.form_opened_date || form.date.trim(),
         payment_splits: JSON.stringify(splitsPayload),
         car_plate: form.car_plate.trim().toUpperCase(),
         car_make: form.car_make.trim().toUpperCase(),
@@ -369,29 +384,56 @@ function CheckinFormContent({
               value={form.date}
               onChange={(e) => update({ date: e.target.value })}
               onBlur={() => setTouchedField('date')}
-              readOnly={!allowEditDateTime}
-              disabled={!allowEditDateTime}
+              readOnly
+              disabled
               style={inputStyle}
-              aria-readonly={!allowEditDateTime}
+              aria-readonly
             />
             {showError('date') && <div style={errorStyle}>{te(validation.errors.date)}</div>}
           </label>
 
           <label>
-            <div>{t('time')}</div>
-            <input
-              name="time"
-              type="time"
-              value={form.time}
-              onChange={(e) => update({ time: e.target.value })}
-              onBlur={() => setTouchedField('time')}
-              readOnly={!allowEditDateTime}
-              disabled={!allowEditDateTime}
+            <div>{t('shift')}</div>
+            <ShiftSelect
+              value={form.assigned_shift}
+              onChange={(shift) => update({ assigned_shift: shift })}
+              disabledShifts={
+                allowEditDateTime
+                  ? []
+                  : ([1, 2, 3] as AssignedShift[]).filter(
+                      (shift) =>
+                        !employeeAllowedAssignedShifts(
+                          getCurrentAssignedShift()
+                        ).includes(shift)
+                    )
+              }
+              t={t}
               style={inputStyle}
-              aria-readonly={!allowEditDateTime}
             />
-            {showError('time') && <div style={errorStyle}>{te(validation.errors.time)}</div>}
+            {showError('assigned_shift') && (
+              <div style={errorStyle}>{te(validation.errors.assigned_shift)}</div>
+            )}
           </label>
+          {form.form_opened_date && form.form_opened_date !== getPuertoRicoBusinessDate() ? (
+            <div style={{ gridColumn: '1 / -1', color: '#b91c1c', fontSize: 13 }}>
+              {t('error_shift_date_refresh')}
+              <button
+                type="button"
+                className="btn btn-ghost"
+                style={{ marginLeft: 8 }}
+                onClick={() => {
+                  const today = getPuertoRicoBusinessDate();
+                  update({
+                    date: today,
+                    form_opened_date: today,
+                    assigned_shift: getCurrentAssignedShift(),
+                  });
+                }}
+              >
+                {t('shift_refresh_prompt')}
+              </button>
+            </div>
+          ) : null}
 
           <div style={{ gridColumn: '1 / -1' }}>
             <div style={{ fontWeight: 600, marginBottom: 8 }}>{t('payment_breakdown')}</div>

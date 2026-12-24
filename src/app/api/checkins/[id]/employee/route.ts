@@ -16,6 +16,9 @@ import { Timestamp } from 'firebase-admin/firestore';
 import { hasStoredPaymentMethodSingle } from '@/lib/checkins/paymentMethods';
 import { HttpError } from '@/lib/server/httpError';
 import { logError } from '@/lib/server/log';
+import { normalizeCheckin } from '@/lib/models/checkin';
+import { validateEmployeeShiftEdit } from '@/lib/shifts/assignedShift';
+import { refreshBusinessDaySummaries } from '@/lib/server/refreshBusinessDaySummaries';
 
 const CHECKINS_COLLECTION = 'checkins';
 
@@ -66,6 +69,20 @@ export async function PATCH(
     const body = await request.json().catch(() => ({}));
     const checkInType = (raw.checkInType as string) ?? 'room';
     const editedBy = session.username?.trim() || 'employee';
+    const existing = normalizeCheckin(id, raw);
+    const bodyObjEarly =
+      typeof body === 'object' && body !== null ? (body as Record<string, unknown>) : {};
+    let assignedShiftPatch: 1 | 2 | 3 | undefined;
+    if ('assigned_shift' in bodyObjEarly) {
+      const shiftCheck = validateEmployeeShiftEdit({
+        selected: bodyObjEarly.assigned_shift,
+        receiptBusinessDate: existing.date,
+      });
+      if (!shiftCheck.ok) {
+        return NextResponse.json({ error: shiftCheck.error }, { status: 400 });
+      }
+      assignedShiftPatch = shiftCheck.assignedShift;
+    }
 
     if (checkInType === 'room') {
       const roomLocked = isEmployeeRoomNumberLockedForCompletedStayDoc(raw);
@@ -99,9 +116,11 @@ export async function PATCH(
           car_make: String(body.car_make ?? ''),
           car_color: String(body.car_color ?? ''),
           note: body.note != null ? String(body.note) : undefined,
+          ...(assignedShiftPatch ? { assigned_shift: assignedShiftPatch } : {}),
         },
         editedBy
       );
+      await refreshBusinessDaySummaries(existing.date);
       return NextResponse.json({ ok: true });
     }
 
@@ -143,6 +162,7 @@ export async function PATCH(
             },
           ],
           payment_method,
+          ...(assignedShiftPatch ? { assigned_shift: assignedShiftPatch } : {}),
         },
         editedBy
       );
@@ -157,6 +177,7 @@ export async function PATCH(
         });
       }
 
+      await refreshBusinessDaySummaries(existing.date);
       return NextResponse.json({ ok: true });
     }
 

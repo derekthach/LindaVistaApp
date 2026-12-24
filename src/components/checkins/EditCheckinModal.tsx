@@ -42,6 +42,11 @@ import {
   RECEIPTS_CAPTURED_MAX,
   RECEIPTS_CAPTURED_MIN,
 } from '@/lib/checkins/entryCount';
+import ShiftSelect from '@/components/checkins/ShiftSelect';
+import {
+  resolveEffectiveAssignedShift,
+  type AssignedShift,
+} from '@/lib/shifts/assignedShift';
 
 const QUANTITY_MIN = 1;
 const QUANTITY_MAX = 50;
@@ -57,7 +62,8 @@ const initialFoodBeerRow = (): LineItem => ({
 export interface EditCheckinDraft {
   checkInType: CheckInType;
   check_in_date: string;
-  check_in_time: string;
+  check_in_time?: string;
+  assigned_shift: AssignedShift;
   /** Trimmed payload; persisted as Firestore note (may be ''). */
   note: string;
   receipt_number?: string;
@@ -97,13 +103,6 @@ function storedCheckInType(c: CheckIn): CheckInType {
   return c.checkInType === 'food' || c.checkInType === 'beer' ? c.checkInType : 'room';
 }
 
-/** HH:mm extracted from modeled check-in row (Firestore normalizes wall time here). */
-function timeHmStored(c: CheckIn): string {
-  const raw = (c.time ?? '').trim();
-  if (/^\d{2}:\d{2}/.test(raw)) return raw.slice(0, 5);
-  return '';
-}
-
 export default function EditCheckinModal({
   open,
   onOpenChange,
@@ -120,7 +119,7 @@ export default function EditCheckinModal({
   };
 
   const [editDate, setEditDate] = useState('');
-  const [editTimeHm, setEditTimeHm] = useState('');
+  const [assignedShift, setAssignedShift] = useState<AssignedShift | ''>('');
   const [note, setNote] = useState('');
   const [receipt_number, setReceiptNumber] = useState('');
   const [staff_name, setStaffName] = useState('');
@@ -134,7 +133,7 @@ export default function EditCheckinModal({
       const origType = storedCheckInType(checkin);
 
       setEditDate(checkin.date ?? '');
-      setEditTimeHm(timeHmStored(checkin));
+      setAssignedShift(resolveEffectiveAssignedShift(checkin));
       setNote(checkin.note ?? '');
 
       setReceiptNumber(formatReceiptNumber(checkin.receipt_number ?? ''));
@@ -234,7 +233,7 @@ export default function EditCheckinModal({
   const foodBeerValidation = useMemo(() => {
     const base = validateSimpleCheckin({
       date: editDate,
-      time: editTimeHm,
+      assigned_shift: assignedShift,
       staff_name,
       checkInType: storedType === 'beer' ? 'beer' : 'food',
       lineItems: lineItemsForFoodValidation,
@@ -253,7 +252,7 @@ export default function EditCheckinModal({
     return { ...base, errors, valid };
   }, [
     editDate,
-    editTimeHm,
+    assignedShift,
     staff_name,
     storedType,
     lineItemsForFoodValidation,
@@ -330,7 +329,7 @@ export default function EditCheckinModal({
   const derivedHasChanges =
     !!checkin &&
     (editDate !== (checkin.date ?? '') ||
-      editTimeHm !== timeHmStored(checkin) ||
+      assignedShift !== resolveEffectiveAssignedShift(checkin) ||
       note.trim() !== (checkin.note?.trim() ?? '') ||
       staff_name !== (checkin.staff_name ?? '') ||
       (checkin.is_past_entry === true && receiptsCaptured !== initialReceiptsCapturedStr) ||
@@ -339,7 +338,7 @@ export default function EditCheckinModal({
 
   const dateTimeOk =
     /^\d{4}-\d{2}-\d{2}$/.test(editDate.trim()) &&
-    /^\d{2}:\d{2}$/.test(editTimeHm.trim());
+    (assignedShift === 1 || assignedShift === 2 || assignedShift === 3);
 
   const formValidRoom =
     effectiveIsRoom &&
@@ -373,7 +372,7 @@ export default function EditCheckinModal({
       onSave({
         checkInType: 'room',
         check_in_date: editDate.trim(),
-        check_in_time: editTimeHm.trim(),
+        assigned_shift: assignedShift as AssignedShift,
         note: noteTrim,
         receipt_number: receiptNormalized,
         staff_name,
@@ -393,7 +392,7 @@ export default function EditCheckinModal({
       onSave({
         checkInType: storedType === 'beer' ? 'beer' : 'food',
         check_in_date: editDate.trim(),
-        check_in_time: editTimeHm.trim(),
+        assigned_shift: assignedShift as AssignedShift,
         note: noteTrim,
         staff_name,
         lineItems: linePayload,
@@ -495,16 +494,17 @@ export default function EditCheckinModal({
               onChange={(e) => setEditDate(e.target.value)}
               style={inputStyle}
               required
+              readOnly={checkin?.is_past_entry !== true}
+              disabled={checkin?.is_past_entry !== true}
             />
           </label>
           <label>
-            <div style={{ fontSize: 12, color: '#6b7280', marginBottom: 4 }}>{t('time')}</div>
-            <input
-              type="time"
-              value={editTimeHm}
-              onChange={(e) => setEditTimeHm(e.target.value)}
+            <div style={{ fontSize: 12, color: '#6b7280', marginBottom: 4 }}>{t('shift')}</div>
+            <ShiftSelect
+              value={assignedShift}
+              onChange={setAssignedShift}
+              t={t}
               style={inputStyle}
-              required
             />
           </label>
           <label>

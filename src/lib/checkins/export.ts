@@ -12,6 +12,10 @@ import {
 import { hasStoredPaymentMethodSingle } from '@/lib/checkins/paymentMethods';
 import { formatTime } from '@/lib/utils/formatTime';
 import { getEntryCount } from '@/lib/checkins/entryCount';
+import {
+  formatAssignedShiftLabel,
+  resolveEffectiveAssignedShift,
+} from '@/lib/shifts/assignedShift';
 
 export type ExportRow = Record<string, string | number | null>;
 
@@ -74,6 +78,7 @@ function blankRow(
     receipt_number: receiptLabel,
     date: '',
     time: '',
+    shift: '',
     type: '',
     room: '',
     staff: '',
@@ -107,7 +112,8 @@ export function buildCheckinsExportRows(options: {
         rowType: ROW_TYPE_DATA,
         receipt_number: c.receipt_number,
         date: c.date,
-        time: formatTime(c.time) || c.time,
+        time: formatTime(c.is_past_entry ? c.entered_at || c.time : c.time) || c.time,
+        shift: formatAssignedShiftLabel(resolveEffectiveAssignedShift(c)),
         type: c.checkInType ?? 'room',
         room: roomCell(c),
         staff: c.staff_name ?? '',
@@ -136,7 +142,8 @@ export function buildCheckinsExportRows(options: {
         rowType: ROW_TYPE_DATA,
         receipt_number: c.receipt_number,
         date: c.date,
-        time: formatTime(c.time) || c.time,
+        time: formatTime(c.is_past_entry ? c.entered_at || c.time : c.time) || c.time,
+        shift: formatAssignedShiftLabel(resolveEffectiveAssignedShift(c)),
         type: c.checkInType ?? 'room',
         room: roomCell(c),
         staff: c.staff_name ?? '',
@@ -182,7 +189,8 @@ export const EXPORT_COLUMNS = [
   'Row Type',
   'Receipt #',
   'Date',
-  'Time',
+  'Shift',
+  'Time Entered',
   'Type',
   'Room',
   'Staff',
@@ -201,6 +209,7 @@ const EXPORT_KEYS: (keyof ExportRow)[] = [
   'rowType',
   'receipt_number',
   'date',
+  'shift',
   'time',
   'type',
   'room',

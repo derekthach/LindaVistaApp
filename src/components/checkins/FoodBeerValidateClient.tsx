@@ -7,7 +7,8 @@ import type { TranslationKey } from '@/components/LanguageToggle';
 import { getDraft, clearDraft } from '@/lib/checkins/draft';
 import type { FoodBeerDraft } from '@/lib/checkins/draft';
 import { confirmFoodBeerCheckinAction } from '@/app/actions/checkin';
-import { formatTime } from '@/lib/utils/formatTime';
+import { parseAssignedShift } from '@/lib/shifts/assignedShift';
+import { shiftLabelKey } from '@/components/checkins/ShiftSelect';
 import { getPaymentMethodTranslationKey, hasStoredPaymentMethodSingle } from '@/lib/checkins/paymentMethods';
 import {
   calculatePaymentSplitTotal,
@@ -98,8 +99,13 @@ function ValidateContent({
           <span>{draft.date}</span>
         </div>
         <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-          <strong>{t('time')}:</strong>
-          <span>{formatTime(draft.time) || draft.time}</span>
+          <strong>{t('shift')}:</strong>
+          <span>
+            {(() => {
+              const shift = parseAssignedShift(draft.assigned_shift);
+              return shift ? t(shiftLabelKey(shift)) : '—';
+            })()}
+          </span>
         </div>
         <div style={{ display: 'flex', justifyContent: 'space-between' }}>
           <strong>{t('staff_name')}:</strong>
