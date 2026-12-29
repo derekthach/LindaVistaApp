@@ -70,6 +70,49 @@ export function getPuertoRicoBusinessDate(
   return now.setZone(SHIFT_TIMEZONE).toISODate() ?? '';
 }
 
+export function getPreviousPuertoRicoCalendarDate(
+  now: DateTime = DateTime.now().setZone(SHIFT_TIMEZONE)
+): string {
+  return now.setZone(SHIFT_TIMEZONE).minus({ days: 1 }).toISODate() ?? '';
+}
+
+/**
+ * Live receipts entered during Shift 1 may belong to the previous evening shift.
+ * All other live selections stay on the current Puerto Rico calendar date.
+ */
+export function resolveLiveAssignedBusinessDate(
+  assignedShift: AssignedShift,
+  now: DateTime = DateTime.now().setZone(SHIFT_TIMEZONE)
+): string {
+  const z = now.setZone(SHIFT_TIMEZONE);
+  if (assignedShift === 3 && getCurrentAssignedShift(z) === 1) {
+    return getPreviousPuertoRicoCalendarDate(z);
+  }
+  return getPuertoRicoBusinessDate(z);
+}
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+export function resolveStoredBusinessDate(data: {
+  businessDate?: unknown;
+  checkInAtDate?: string | null;
+}): string {
+  const stored = typeof data.businessDate === 'string' ? data.businessDate.trim() : '';
+  if (ISO_DATE.test(stored)) return stored;
+  return (data.checkInAtDate ?? '').trim();
+}
+
+export function filterCheckinsByBusinessDateRange<T extends { date: string }>(
+  checkins: T[],
+  startISO: string,
+  endISO: string
+): T[] {
+  return checkins.filter((checkin) => checkin.date >= startISO && checkin.date <= endISO);
+}
+
+/** Hours after a business date during which a live receipt may still be attributed to that date. */
+export const LIVE_OVERNIGHT_ATTRIBUTION_LOOKAHEAD_HOURS = 8;
+
 /**
  * Effective operational shift:
  * 1. stored assignedShift when valid
@@ -107,10 +150,29 @@ export function employeeAllowedAssignedShifts(current: AssignedShift): AssignedS
   return ASSIGNED_SHIFTS.filter((shift) => employeeMayAssignShift(shift, current));
 }
 
+/**
+ * Live-entry shift choices. Employees may pick the current/earlier shift on the
+ * current calendar date, plus previous-day Shift 3 while Shift 1 is in progress.
+ * Admins keep the existing ability to select any shift on the current calendar date.
+ */
+export function liveAllowedAssignedShifts(
+  role: 'admin' | 'employee',
+  now: DateTime = DateTime.now().setZone(SHIFT_TIMEZONE)
+): AssignedShift[] {
+  if (role === 'admin') return [...ASSIGNED_SHIFTS];
+  const current = getCurrentAssignedShift(now);
+  const allowed = employeeAllowedAssignedShifts(current);
+  if (current === 1 && !allowed.includes(3)) {
+    allowed.push(3);
+  }
+  return allowed;
+}
+
 export type LiveShiftSubmissionInput = {
   role: 'admin' | 'employee';
   assignedShift: unknown;
   formOpenedDate?: string | null;
+  businessDate?: string | null;
   now?: DateTime;
 };
 
@@ -126,25 +188,31 @@ export type LiveShiftSubmissionResult =
 /**
  * Server-side live receipt rules. Timestamp is always server now in Puerto Rico.
  * Employees cannot submit across midnight on a stale form, and cannot pick a future shift.
+ * Shift 3 during Shift 1 is attributed to the previous business date.
  */
 export function validateLiveShiftSubmission(
   input: LiveShiftSubmissionInput
 ): LiveShiftSubmissionResult {
   const now = (input.now ?? DateTime.now()).setZone(SHIFT_TIMEZONE);
-  const businessDate = now.toISODate() ?? '';
-  const currentShift = getCurrentAssignedShift(now);
+  const calendarDate = now.toISODate() ?? '';
   const assignedShift = parseAssignedShift(input.assignedShift);
   if (!assignedShift) {
     return { ok: false, error: 'error_shift_invalid' };
   }
 
   const opened = (input.formOpenedDate ?? '').trim();
-  if (opened && opened !== businessDate) {
+  if (opened && opened !== calendarDate) {
     return { ok: false, error: 'error_shift_date_refresh' };
   }
 
-  if (input.role === 'employee' && !employeeMayAssignShift(assignedShift, currentShift)) {
+  if (!liveAllowedAssignedShifts(input.role, now).includes(assignedShift)) {
     return { ok: false, error: 'error_shift_future' };
+  }
+
+  const businessDate = resolveLiveAssignedBusinessDate(assignedShift, now);
+  const requestedDate = (input.businessDate ?? '').trim();
+  if (requestedDate && requestedDate !== businessDate) {
+    return { ok: false, error: 'error_shift_invalid' };
   }
 
   return {

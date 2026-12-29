@@ -25,6 +25,17 @@ export interface SessionData {
   hardExpiresAt?: number;
   /** Unix ms — last request activity for inactivity logout. */
   lastActivityAt?: number;
+  /**
+   * Temporary live-receipt shift override for this authenticated session.
+   * Cleared on logout, expiry, or a successful submit of the current automatic shift.
+   */
+  shiftOverride?: {
+    userKey: string;
+    shift: 1 | 2 | 3;
+    businessDate: string;
+    activatedAt: number;
+    expiresAt: number;
+  };
 }
 
 export type CheckInType = 'room' | 'food' | 'beer';

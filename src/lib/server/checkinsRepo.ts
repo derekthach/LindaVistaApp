@@ -59,6 +59,8 @@ import {
   extendCatalogWithStoredItems,
 } from '@/lib/checkins/items';
 import {
+  filterCheckinsByBusinessDateRange,
+  LIVE_OVERNIGHT_ATTRIBUTION_LOOKAHEAD_HOURS,
   parseAssignedShift,
   resolveEffectiveAssignedShift,
   validateLiveShiftSubmission,
@@ -123,7 +125,8 @@ export async function createCheckin(
     const live = validateLiveShiftSubmission({
       role: data.created_by_role === 'employee' ? 'employee' : 'admin',
       assignedShift: data.assigned_shift,
-      formOpenedDate: data.form_opened_date ?? data.date,
+      formOpenedDate: data.form_opened_date,
+      businessDate: data.date,
     });
     if (!live.ok) {
       throw new Error(live.error);
@@ -141,6 +144,7 @@ export async function createCheckin(
       checkInAt,
       createdAt: Timestamp.now(),
       assignedShift: live.assignedShift,
+      businessDate: live.businessDate,
       checkInType: 'room' as const,
       roomId: data.room_id,
       cost: totalCollected,
@@ -239,6 +243,7 @@ export async function createPastRoomCheckin(data: CreatePastRoomCheckinInput): P
     checkInAt,
     createdAt,
     assignedShift,
+    businessDate: data.check_in_date,
     checkInType: 'room' as const,
     roomId: data.room_id,
     cost: totalCollected,
@@ -301,7 +306,8 @@ export async function createSimpleCheckin(
   const live = validateLiveShiftSubmission({
     role: data.created_by_role === 'employee' ? 'employee' : 'admin',
     assignedShift: data.assigned_shift,
-    formOpenedDate: data.form_opened_date ?? data.date,
+    formOpenedDate: data.form_opened_date,
+    businessDate: data.date,
   });
   if (!live.ok) throw new Error(live.error);
   const checkInAt = Timestamp.fromDate(live.submittedAt);
@@ -315,6 +321,7 @@ export async function createSimpleCheckin(
     checkInAt,
     createdAt: Timestamp.now(),
     assignedShift: live.assignedShift,
+    businessDate: live.businessDate,
     checkInType,
     staffName: data.staff_name,
     lineItems: data.lineItems,
@@ -381,6 +388,7 @@ async function createPastFoodOrBeerCheckin(
     checkInAt,
     createdAt: Timestamp.now(),
     assignedShift,
+    businessDate: data.date,
     checkInType,
     staffName: data.staff_name,
     employeeNameSnapshot: data.staff_name,
@@ -500,7 +508,10 @@ export async function listCheckinsByInstantRange(start: Date, end: Date): Promis
 
 /**
  * List check-ins in a date range. Dates are YYYY-MM-DD and interpreted in America/Puerto_Rico.
- * - Filtered (startISO and endISO provided): filter by business date (checkInAt), order by checkInAt desc.
+ * - Filtered (startISO and endISO provided): filter by assigned business date, order by checkInAt desc.
+ *   The checkInAt query looks ahead into the next overnight window so receipts entered after
+ *   midnight for the previous evening shift are included. Legacy docs without businessDate
+ *   still attribute by the Puerto Rico calendar date of checkInAt.
  * - Unfiltered (both omitted): return recent records ordered by creation/submission time desc (createdAt, with fallback to checkInAt for legacy docs).
  * If Firestore/Google auth is unavailable, returns [] so the app can run.
  *
@@ -516,10 +527,13 @@ export async function listCheckinsByDateRange(
     const filteredMode = startISO != null && startISO !== '' && endISO != null && endISO !== '';
 
     if (filteredMode) {
-      const result = await listCheckinsByInstantRange(
-        startOfDayISO(startISO!),
-        endExclusiveISO(endISO!)
-      );
+      const queryEnd = DateTime.fromJSDate(endExclusiveISO(endISO!), {
+        zone: 'America/Puerto_Rico',
+      })
+        .plus({ hours: LIVE_OVERNIGHT_ATTRIBUTION_LOOKAHEAD_HOURS })
+        .toJSDate();
+      const queried = await listCheckinsByInstantRange(startOfDayISO(startISO!), queryEnd);
+      const result = filterCheckinsByBusinessDateRange(queried, startISO!, endISO!);
       logInfo('checkins.list.complete', {
         docsReturned: result.length,
         startISO: startISO ?? null,

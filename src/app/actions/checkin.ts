@@ -15,6 +15,7 @@ import type { FoodBeerDraft } from '@/lib/checkins/draft';
 import { logError, logInfo } from '@/lib/server/log';
 import { isValidRoomSubmissionKey } from '@/lib/checkins/roomSubmissionKey';
 import { parseAssignedShift, validateLiveShiftSubmission } from '@/lib/shifts/assignedShift';
+import { persistShiftOverrideAfterLiveSubmit } from '@/lib/server/shiftOverrideSession';
 
 export type RoomCheckinActionResult =
   | { success: true }
@@ -51,7 +52,7 @@ export async function submitCheckinAction(formData: FormData): Promise<RoomCheck
     receipt_number: formData.get('receipt_number'),
     date: formData.get('date'),
     assigned_shift: formData.get('assigned_shift'),
-    form_opened_date: formData.get('form_opened_date') ?? formData.get('date'),
+    form_opened_date: formData.get('form_opened_date'),
     cost: formData.get('cost'),
     payment_method: formData.get('payment_method'),
     payment_splits: formData.get('payment_splits'),
@@ -83,7 +84,8 @@ export async function submitCheckinAction(formData: FormData): Promise<RoomCheck
   const liveShift = validateLiveShiftSubmission({
     role: session.role === 'employee' ? 'employee' : 'admin',
     assignedShift: raw.assigned_shift,
-    formOpenedDate: String(raw.form_opened_date ?? raw.date ?? ''),
+    formOpenedDate: raw.form_opened_date != null ? String(raw.form_opened_date) : '',
+    businessDate: raw.date != null ? String(raw.date) : '',
   });
   if (!liveShift.ok) {
     return { success: false, error: liveShift.error };
@@ -115,7 +117,7 @@ export async function submitCheckinAction(formData: FormData): Promise<RoomCheck
     date: liveShift.businessDate,
     time: '',
     assigned_shift: liveShift.assignedShift,
-    form_opened_date: String(raw.form_opened_date ?? raw.date ?? ''),
+    form_opened_date: raw.form_opened_date != null ? String(raw.form_opened_date) : '',
     cost: totalCollected,
     payment_method: resolvedSplits
       ? resolvedSplits[0].method
@@ -138,6 +140,10 @@ export async function submitCheckinAction(formData: FormData): Promise<RoomCheck
 
   try {
     const receiptNumber = await createCheckin(data, { submissionKey });
+    await persistShiftOverrideAfterLiveSubmit({
+      assignedShift: liveShift.assignedShift,
+      businessDate: liveShift.businessDate,
+    });
     logInfo('checkin.room.submit.success', {
       receiptNumber,
       role: session.role,
@@ -162,7 +168,7 @@ export async function submitSimpleCheckinAction(
 
   const date = (formData.get('date') as string)?.trim();
   const assigned_shift = parseAssignedShift(formData.get('assigned_shift'));
-  const form_opened_date = ((formData.get('form_opened_date') as string) ?? date)?.trim();
+  const form_opened_date = ((formData.get('form_opened_date') as string) ?? '')?.trim();
   const staff_name =
     session.role === 'employee'
       ? guestEmployee
@@ -208,6 +214,7 @@ export async function submitSimpleCheckinAction(
     role: session.role === 'employee' ? 'employee' : 'admin',
     assignedShift: assigned_shift,
     formOpenedDate: form_opened_date,
+    businessDate: date,
   });
   if (!liveShift.ok) return { error: liveShift.error };
 
@@ -228,6 +235,10 @@ export async function submitSimpleCheckinAction(
           created_by_role: 'employee' as const,
         }
       : { created_by_role: 'admin' as const }),
+  });
+  await persistShiftOverrideAfterLiveSubmit({
+    assignedShift: liveShift.assignedShift,
+    businessDate: liveShift.businessDate,
   });
   redirect('/checkins/new');
 }
@@ -271,7 +282,8 @@ export async function confirmFoodBeerCheckinAction(
   const liveShift = validateLiveShiftSubmission({
     role: session.role === 'employee' ? 'employee' : 'admin',
     assignedShift: draft.assigned_shift,
-    formOpenedDate: draft.form_opened_date ?? draft.date,
+    formOpenedDate: draft.form_opened_date ?? '',
+    businessDate: draft.date,
   });
   if (!liveShift.ok) return { error: liveShift.error };
 
@@ -279,7 +291,7 @@ export async function confirmFoodBeerCheckinAction(
   await createSimpleCheckin(draft.checkInType, {
     date: liveShift.businessDate,
     assigned_shift: liveShift.assignedShift,
-    form_opened_date: draft.form_opened_date ?? draft.date,
+    form_opened_date: draft.form_opened_date ?? '',
     staff_name,
     lineItems: draft.lineItems,
     summarizedItems,
@@ -294,6 +306,10 @@ export async function confirmFoodBeerCheckinAction(
           created_by_role: 'employee' as const,
         }
       : { created_by_role: 'admin' as const }),
+  });
+  await persistShiftOverrideAfterLiveSubmit({
+    assignedShift: liveShift.assignedShift,
+    businessDate: liveShift.businessDate,
   });
   return {};
 }

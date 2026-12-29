@@ -96,7 +96,7 @@ export function readRoomCheckinDraftFromSession(): RoomCheckinDraftRestore | nul
     Number(record.assigned_shift) === 3
       ? (Number(record.assigned_shift) as 1 | 2 | 3)
       : 1),
-    form_opened_date: String(record.form_opened_date ?? record.date ?? ''),
+    form_opened_date: String(record.form_opened_date ?? ''),
     car_plate: String(record.car_plate ?? ''),
     car_make: String(record.car_make ?? ''),
     car_color: normalizeCarColorKey(String(record.car_color ?? '')),

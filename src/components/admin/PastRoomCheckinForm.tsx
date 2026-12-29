@@ -38,7 +38,7 @@ export default function PastRoomCheckinForm({ staffNames }: { staffNames: string
 
   const [roomId, setRoomId] = useState<number | string>(0);
   const [checkInDate, setCheckInDate] = useState('');
-  const [assignedShift, setAssignedShift] = useState<AssignedShift | ''>('');
+  const [assignedShift, setAssignedShift] = useState<AssignedShift>(1);
   const [staffName, setStaffName] = useState('');
   const [receiptNumber, setReceiptNumber] = useState('');
   const [receiptsCaptured, setReceiptsCaptured] = useState('');

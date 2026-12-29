@@ -9,6 +9,7 @@ import CheckinFormBackButton from '@/components/checkins/CheckinFormBackButton';
 import { listActiveOccupiedRoomCheckins } from '@/lib/server/checkinsRepo';
 import { getOccupiedRoomIdsFromCheckins } from '@/lib/checkins/roomOccupancy';
 import { isGuestEmployeeUsername } from '@/lib/auth/guestEmployee';
+import { readSessionShiftOverride } from '@/lib/server/shiftOverrideSession';
 
 interface PageProps {
   params: Promise<{ type: string }>;
@@ -24,6 +25,7 @@ export default async function NewCheckinByTypePage({ params }: PageProps) {
 
   const guestManualStaffEntry =
     session.role === 'employee' && isGuestEmployeeUsername(session.username);
+  const initialShiftOverride = readSessionShiftOverride(session);
 
   let occupiedRoomIds: string[] = [];
   if (type === 'room') {
@@ -48,6 +50,7 @@ export default async function NewCheckinByTypePage({ params }: PageProps) {
             occupiedRoomIds={occupiedRoomIds}
             employeeDisplayName={session.displayName ?? session.username}
             guestManualStaffEntry={guestManualStaffEntry}
+            initialShiftOverride={initialShiftOverride}
           />
         )}
         {(type === 'food' || type === 'beer') && (
@@ -56,6 +59,7 @@ export default async function NewCheckinByTypePage({ params }: PageProps) {
             isAdmin={session.role === 'admin'}
             employeeDisplayName={session.displayName ?? session.username}
             isGuestEmployee={guestManualStaffEntry}
+            initialShiftOverride={initialShiftOverride}
           />
         )}
       </div>

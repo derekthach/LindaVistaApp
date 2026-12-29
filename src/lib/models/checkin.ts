@@ -9,7 +9,7 @@ import {
   roundMoney,
 } from '@/lib/checkins/roomPaymentSplits';
 import { normalizeStoredReceiptsCaptured } from '@/lib/checkins/entryCount';
-import { parseAssignedShift } from '@/lib/shifts/assignedShift';
+import { parseAssignedShift, resolveStoredBusinessDate } from '@/lib/shifts/assignedShift';
 
 export type { CheckIn };
 
@@ -70,7 +70,10 @@ export function normalizeCheckin(id: string, data: Record<string, unknown>): Che
   const checkInAt = data.checkInAt as Timestamp | undefined;
   const d = checkInAt?.toDate?.() ?? new Date();
   const dt = DateTime.fromJSDate(d, { zone: 'America/Puerto_Rico' });
-  const date = dt.toISODate() ?? '';
+  const date = resolveStoredBusinessDate({
+    businessDate: data.businessDate,
+    checkInAtDate: dt.toISODate() ?? '',
+  });
   const time = dt.toFormat('HH:mm');
   const checkInType = (data.checkInType as CheckInType) ?? 'room';
   const rawLineItems = data.lineItems as LineItem[] | undefined;

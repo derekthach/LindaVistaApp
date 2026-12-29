@@ -29,11 +29,15 @@ import ManualStaffNameField from '@/components/checkins/ManualStaffNameField';
 import CarMakeCombobox from '@/components/checkins/CarMakeCombobox';
 import ShiftSelect from '@/components/checkins/ShiftSelect';
 import {
-  employeeAllowedAssignedShifts,
-  getCurrentAssignedShift,
   getPuertoRicoBusinessDate,
+  liveAllowedAssignedShifts,
+  resolveLiveAssignedBusinessDate,
   type AssignedShift,
 } from '@/lib/shifts/assignedShift';
+import {
+  resolveLiveReceiptDefaults,
+  type ShiftOverrideState,
+} from '@/lib/shifts/shiftOverride';
 
 const ZONE = 'America/Puerto_Rico';
 const PLATE_MAX = 10;
@@ -77,6 +81,7 @@ function CheckinFormContent({
   occupiedRoomIds = [],
   lockedStaffName,
   guestManualStaffEntry = false,
+  initialShiftOverride = null,
 }: {
   allowAddCarMake?: boolean;
   allowEditDateTime?: boolean;
@@ -86,6 +91,7 @@ function CheckinFormContent({
   lockedStaffName?: string;
   /** Shared Guest login: staff name is typed each time (never locked to session). */
   guestManualStaffEntry?: boolean;
+  initialShiftOverride?: ShiftOverrideState | null;
 }) {
   const router = useRouter();
   const { t } = useLanguage();
@@ -134,14 +140,18 @@ function CheckinFormContent({
       });
 
     const now = DateTime.now().setZone(ZONE);
-    const openedDate = now.toISODate() ?? '';
+    const defaults = resolveLiveReceiptDefaults({
+      role: allowEditDateTime ? 'admin' : 'employee',
+      override: initialShiftOverride,
+      now,
+    });
     setForm((f) => ({
       ...f,
-      date: openedDate,
-      form_opened_date: openedDate,
-      assigned_shift: getCurrentAssignedShift(now),
+      date: defaults.businessDate,
+      form_opened_date: defaults.formOpenedDate,
+      assigned_shift: defaults.assignedShift,
     }));
-  }, []);
+  }, [allowEditDateTime, initialShiftOverride]);
 
   useEffect(() => {
     if (lockedStaffName) {
@@ -302,7 +312,7 @@ function CheckinFormContent({
         receipt_number: normalizeReceipt(form.receipt_number) ?? form.receipt_number,
         date: form.date.trim(),
         assigned_shift: String(form.assigned_shift),
-        form_opened_date: form.form_opened_date || form.date.trim(),
+        form_opened_date: form.form_opened_date,
         payment_splits: JSON.stringify(splitsPayload),
         car_plate: form.car_plate.trim().toUpperCase(),
         car_make: form.car_make.trim().toUpperCase(),
@@ -396,15 +406,17 @@ function CheckinFormContent({
             <div>{t('shift')}</div>
             <ShiftSelect
               value={form.assigned_shift}
-              onChange={(shift) => update({ assigned_shift: shift })}
+              onChange={(shift) =>
+                update({
+                  assigned_shift: shift,
+                  date: resolveLiveAssignedBusinessDate(shift),
+                })
+              }
               disabledShifts={
                 allowEditDateTime
                   ? []
                   : ([1, 2, 3] as AssignedShift[]).filter(
-                      (shift) =>
-                        !employeeAllowedAssignedShifts(
-                          getCurrentAssignedShift()
-                        ).includes(shift)
+                      (shift) => !liveAllowedAssignedShifts('employee').includes(shift)
                     )
               }
               t={t}
@@ -422,11 +434,14 @@ function CheckinFormContent({
                 className="btn btn-ghost"
                 style={{ marginLeft: 8 }}
                 onClick={() => {
-                  const today = getPuertoRicoBusinessDate();
+                  const defaults = resolveLiveReceiptDefaults({
+                    role: allowEditDateTime ? 'admin' : 'employee',
+                    override: initialShiftOverride,
+                  });
                   update({
-                    date: today,
-                    form_opened_date: today,
-                    assigned_shift: getCurrentAssignedShift(),
+                    date: defaults.businessDate,
+                    form_opened_date: defaults.formOpenedDate,
+                    assigned_shift: defaults.assignedShift,
                   });
                 }}
               >
@@ -652,12 +667,14 @@ export default function CheckinForm({
   occupiedRoomIds = [],
   lockedStaffName,
   guestManualStaffEntry = false,
+  initialShiftOverride = null,
 }: {
   allowAddCarMake?: boolean;
   allowEditDateTime?: boolean;
   occupiedRoomIds?: string[];
   lockedStaffName?: string;
   guestManualStaffEntry?: boolean;
+  initialShiftOverride?: ShiftOverrideState | null;
 } = {}) {
   return (
     <CheckinFormContent
@@ -666,6 +683,7 @@ export default function CheckinForm({
       occupiedRoomIds={occupiedRoomIds}
       lockedStaffName={lockedStaffName}
       guestManualStaffEntry={guestManualStaffEntry}
+      initialShiftOverride={initialShiftOverride}
     />
   );
 }

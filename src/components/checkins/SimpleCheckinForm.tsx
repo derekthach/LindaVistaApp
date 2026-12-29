@@ -7,11 +7,15 @@ import StaffDropdown from '@/components/checkins/StaffDropdown';
 import ManualStaffNameField from '@/components/checkins/ManualStaffNameField';
 import ShiftSelect from '@/components/checkins/ShiftSelect';
 import {
-  employeeAllowedAssignedShifts,
-  getCurrentAssignedShift,
   getPuertoRicoBusinessDate,
+  liveAllowedAssignedShifts,
+  resolveLiveAssignedBusinessDate,
   type AssignedShift,
 } from '@/lib/shifts/assignedShift';
+import {
+  resolveLiveReceiptDefaults,
+  type ShiftOverrideState,
+} from '@/lib/shifts/shiftOverride';
 import { FOOD_ITEMS, BEER_ITEMS } from '@/lib/checkins/items';
 import type { ItemOption } from '@/lib/checkins/items';
 import type { LineItem } from '@/types';
@@ -19,6 +23,7 @@ import { getDraft, setDraft } from '@/lib/checkins/draft';
 import { validateSimpleCheckin } from '@/lib/checkins/validation';
 import type { TranslationKey } from '@/components/LanguageToggle';
 import { QuantitySoldInput } from '@/components/checkins/QuantitySoldInput';
+import FoodBeerItemRow from '@/components/checkins/FoodBeerItemRow';
 import { PAYMENT_METHODS, getPaymentMethodTranslationKey } from '@/lib/checkins/paymentMethods';
 import PaymentSplitsEditor from '@/components/checkins/PaymentSplitsEditor';
 import {
@@ -45,12 +50,14 @@ function SimpleCheckinFormContent({
   isAdmin = false,
   employeeDisplayName,
   isGuestEmployee = false,
+  initialShiftOverride = null,
 }: {
   type: 'food' | 'beer';
   isAdmin?: boolean;
   employeeDisplayName?: string;
   /** Shared Guest login: manual staff name each time; do not restore from draft for display. */
   isGuestEmployee?: boolean;
+  initialShiftOverride?: ShiftOverrideState | null;
 }) {
   const router = useRouter();
   const { t, language } = useLanguage();
@@ -133,17 +140,20 @@ function SimpleCheckinFormContent({
     validation.valid && (!formOpenedDate || formOpenedDate === getPuertoRicoBusinessDate());
 
   useEffect(() => {
-    const today = getPuertoRicoBusinessDate();
-    setDate(today);
-    setFormOpenedDate(today);
-    setAssignedShift(getCurrentAssignedShift());
-  }, []);
+    const defaults = resolveLiveReceiptDefaults({
+      role: isAdmin ? 'admin' : 'employee',
+      override: initialShiftOverride,
+    });
+    setDate(defaults.businessDate);
+    setFormOpenedDate(defaults.formOpenedDate);
+    setAssignedShift(defaults.assignedShift);
+  }, [isAdmin, initialShiftOverride]);
 
   useEffect(() => {
     const draft = getDraft(type);
     if (draft) {
       setDate(draft.date);
-      setFormOpenedDate(draft.form_opened_date ?? draft.date);
+      setFormOpenedDate(draft.form_opened_date ?? getPuertoRicoBusinessDate());
       if (draft.assigned_shift) setAssignedShift(draft.assigned_shift);
       setStaffName(
         isGuestEmployee
@@ -249,7 +259,7 @@ function SimpleCheckinFormContent({
       checkInType: type,
       date,
       assigned_shift: assignedShift as AssignedShift,
-      form_opened_date: formOpenedDate || date,
+      form_opened_date: formOpenedDate,
       staff_name,
       lineItems,
       notes: notes?.trim() ? notes.trim().slice(0, 250) : undefined,
@@ -322,12 +332,15 @@ function SimpleCheckinFormContent({
             <div>{t('shift')}</div>
             <ShiftSelect
               value={assignedShift}
-              onChange={setAssignedShift}
+              onChange={(shift) => {
+                setAssignedShift(shift);
+                setDate(resolveLiveAssignedBusinessDate(shift));
+              }}
               disabledShifts={
                 isAdmin
                   ? []
                   : ([1, 2, 3] as AssignedShift[]).filter(
-                      (shift) => !employeeAllowedAssignedShifts(getCurrentAssignedShift()).includes(shift)
+                      (shift) => !liveAllowedAssignedShifts('employee').includes(shift)
                     )
               }
               t={t}
@@ -350,10 +363,13 @@ function SimpleCheckinFormContent({
                 className="btn btn-ghost"
                 style={{ marginLeft: 8 }}
                 onClick={() => {
-                  const today = getPuertoRicoBusinessDate();
-                  setDate(today);
-                  setFormOpenedDate(today);
-                  setAssignedShift(getCurrentAssignedShift());
+                  const defaults = resolveLiveReceiptDefaults({
+                    role: isAdmin ? 'admin' : 'employee',
+                    override: initialShiftOverride,
+                  });
+                  setDate(defaults.businessDate);
+                  setFormOpenedDate(defaults.formOpenedDate);
+                  setAssignedShift(defaults.assignedShift);
                 }}
               >
                 {t('shift_refresh_prompt')}
@@ -391,108 +407,110 @@ function SimpleCheckinFormContent({
           )}
         </div>
 
-        <section style={{ marginTop: 8 }}>
+        <section className="food-beer-items" style={{ marginTop: 8 }}>
           <h3 style={{ margin: '0 0 12px', fontSize: 16, fontWeight: 600 }}>{t('items')}</h3>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0 }}>
             {lineRows.map((row, index) => (
-              <div
+              <FoodBeerItemRow
                 key={index}
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: '1fr 100px 120px auto',
-                  gap: 12,
-                  alignItems: 'start',
-                }}
-              >
-                <label style={{ minWidth: 0 }}>
-                  <div style={{ marginBottom: 4 }}>{t('item')}</div>
-                  <select
-                    value={row.itemId}
-                    onChange={(e) => handleItemSelect(index, e.target.value)}
-                    style={{
-                      width: '100%',
-                      padding: '8px 12px',
-                      borderRadius: 8,
-                      border: '1px solid #d1d5db',
-                    }}
-                  >
-                    <option value="">{t('item_select_placeholder')}</option>
-                    {itemOptions.map((opt) => (
-                      <option key={opt.id} value={opt.id}>
-                        {getItemLabel(opt)}
-                      </option>
-                    ))}
-                  </select>
-                  {hasAttemptedReview && displayLineItemErrors[index]?.itemId && (
-                    <div style={{ fontSize: 12, color: '#b91c1c', marginTop: 4 }}>
-                      {msg(displayLineItemErrors[index].itemId!)}
-                    </div>
-                  )}
-                </label>
-                <label style={{ minWidth: 0 }}>
-                  <div style={{ marginBottom: 4 }}>{t('quantity_sold')}</div>
-                  <QuantitySoldInput
-                    value={row.quantitySold}
-                    onChange={(n) => updateRow(index, 'quantitySold', n)}
-                    min={1}
-                    max={QUANTITY_MAX}
-                    style={{
-                      width: '100%',
-                      padding: '8px 12px',
-                      borderRadius: 8,
-                      border: '1px solid #d1d5db',
-                    }}
-                  />
-                  {hasAttemptedReview && displayLineItemErrors[index]?.quantitySold && (
-                    <div style={{ fontSize: 12, color: '#b91c1c', marginTop: 4 }}>
-                      {msg(displayLineItemErrors[index].quantitySold!)}
-                    </div>
-                  )}
-                </label>
-                <label style={{ minWidth: 0 }}>
-                  <div style={{ marginBottom: 4 }}>{t('amount_collected')}</div>
-                  <input
-                    type="number"
-                    min={0.01}
-                    max={1000}
-                    step={0.01}
-                    value={row.amountCollected === 0 ? '' : row.amountCollected}
-                    onChange={(e) =>
-                      updateRow(index, 'amountCollected', parseFloat(e.target.value) || 0)
-                    }
-                    style={{
-                      width: '100%',
-                      padding: '8px 12px',
-                      borderRadius: 8,
-                      border: '1px solid #d1d5db',
-                    }}
-                  />
-                  {hasAttemptedReview && displayLineItemErrors[index]?.amountCollected && (
-                    <div style={{ fontSize: 12, color: '#b91c1c', marginTop: 4 }}>
-                      {msg(displayLineItemErrors[index].amountCollected!)}
-                    </div>
-                  )}
-                </label>
-                <div style={{ paddingTop: 28 }}>
-                  <button
-                    type="button"
-                    onClick={() => removeRow(index)}
-                    disabled={lineRows.length <= 1}
-                    aria-label={t('remove')}
-                    title={t('remove')}
-                    style={{
-                      padding: '8px 12px',
-                      borderRadius: 8,
-                      border: '1px solid #e5e7eb',
-                      background: '#fff',
-                      cursor: lineRows.length <= 1 ? 'not-allowed' : 'pointer',
-                      opacity: lineRows.length <= 1 ? 0.5 : 1,
-                    }}
-                  >
-                    {t('remove')}
-                  </button>
-                </div>
-              </div>
+                item={
+                  <label>
+                    <div className="food-beer-item-label">{t('item')}</div>
+                    <select
+                      value={row.itemId}
+                      onChange={(e) => handleItemSelect(index, e.target.value)}
+                      style={{
+                        width: '100%',
+                        padding: '8px 12px',
+                        borderRadius: 8,
+                        border: '1px solid #d1d5db',
+                      }}
+                    >
+                      <option value="">{t('item_select_placeholder')}</option>
+                      {itemOptions.map((opt) => (
+                        <option key={opt.id} value={opt.id}>
+                          {getItemLabel(opt)}
+                        </option>
+                      ))}
+                    </select>
+                    {hasAttemptedReview && displayLineItemErrors[index]?.itemId && (
+                      <div style={{ fontSize: 12, color: '#b91c1c', marginTop: 4 }}>
+                        {msg(displayLineItemErrors[index].itemId!)}
+                      </div>
+                    )}
+                  </label>
+                }
+                quantity={
+                  <label>
+                    <div className="food-beer-item-label">{t('quantity_sold')}</div>
+                    <QuantitySoldInput
+                      value={row.quantitySold}
+                      onChange={(n) => updateRow(index, 'quantitySold', n)}
+                      min={1}
+                      max={QUANTITY_MAX}
+                      style={{
+                        width: '100%',
+                        padding: '8px 12px',
+                        borderRadius: 8,
+                        border: '1px solid #d1d5db',
+                      }}
+                    />
+                    {hasAttemptedReview && displayLineItemErrors[index]?.quantitySold && (
+                      <div style={{ fontSize: 12, color: '#b91c1c', marginTop: 4 }}>
+                        {msg(displayLineItemErrors[index].quantitySold!)}
+                      </div>
+                    )}
+                  </label>
+                }
+                amount={
+                  <label>
+                    <div className="food-beer-item-label">{t('amount_collected')}</div>
+                    <input
+                      type="number"
+                      min={0.01}
+                      max={1000}
+                      step={0.01}
+                      value={row.amountCollected === 0 ? '' : row.amountCollected}
+                      onChange={(e) =>
+                        updateRow(index, 'amountCollected', parseFloat(e.target.value) || 0)
+                      }
+                      style={{
+                        width: '100%',
+                        padding: '8px 12px',
+                        borderRadius: 8,
+                        border: '1px solid #d1d5db',
+                      }}
+                    />
+                    {hasAttemptedReview && displayLineItemErrors[index]?.amountCollected && (
+                      <div style={{ fontSize: 12, color: '#b91c1c', marginTop: 4 }}>
+                        {msg(displayLineItemErrors[index].amountCollected!)}
+                      </div>
+                    )}
+                  </label>
+                }
+                remove={
+                  <>
+                    <div className="food-beer-item-remove-spacer" aria-hidden="true" />
+                    <button
+                      type="button"
+                      onClick={() => removeRow(index)}
+                      disabled={lineRows.length <= 1}
+                      aria-label={t('remove')}
+                      title={t('remove')}
+                      style={{
+                        padding: '8px 12px',
+                        borderRadius: 8,
+                        border: '1px solid #e5e7eb',
+                        background: '#fff',
+                        cursor: lineRows.length <= 1 ? 'not-allowed' : 'pointer',
+                        opacity: lineRows.length <= 1 ? 0.5 : 1,
+                      }}
+                    >
+                      {t('remove')}
+                    </button>
+                  </>
+                }
+              />
             ))}
           </div>
           <button
@@ -616,11 +634,13 @@ export default function SimpleCheckinForm({
   isAdmin = false,
   employeeDisplayName,
   isGuestEmployee = false,
+  initialShiftOverride = null,
 }: {
   type: 'food' | 'beer';
   isAdmin?: boolean;
   employeeDisplayName?: string;
   isGuestEmployee?: boolean;
+  initialShiftOverride?: ShiftOverrideState | null;
 }) {
   if (!SIMPLE_TYPES.includes(type)) {
     return null;
@@ -631,6 +651,7 @@ export default function SimpleCheckinForm({
       isAdmin={isAdmin}
       employeeDisplayName={employeeDisplayName}
       isGuestEmployee={isGuestEmployee}
+      initialShiftOverride={initialShiftOverride}
     />
   );
 }

@@ -2,10 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { DateTime } from 'luxon';
 import {
   employeeMayAssignShift,
+  filterCheckinsByBusinessDateRange,
   getAssignedShiftForTimeHHmm,
   getCurrentAssignedShift,
+  liveAllowedAssignedShifts,
   parseAssignedShift,
   resolveEffectiveAssignedShift,
+  resolveLiveAssignedBusinessDate,
+  resolveStoredBusinessDate,
   validateEmployeeShiftEdit,
   validateLiveShiftSubmission,
 } from './assignedShift';
@@ -59,25 +63,84 @@ describe('employee shift permissions', () => {
     if (!result.ok) expect(result.error).toBe('error_shift_future');
   });
 
-  it('at 12:15 AM allows only shift 1 of the new business date', () => {
-    const now = at(0, 15);
+  it('at 12:15 AM allows shift 1 of the new date and shift 3 of the previous date', () => {
+    const now = at(0, 15, 30);
     expect(getCurrentAssignedShift(now)).toBe(1);
+    expect(liveAllowedAssignedShifts('employee', now)).toEqual([1, 3]);
+
+    const shift1 = validateLiveShiftSubmission({
+      role: 'employee',
+      assignedShift: 1,
+      formOpenedDate: '2026-12-30',
+      businessDate: '2026-12-30',
+      now,
+    });
+    expect(shift1.ok).toBe(true);
+    if (shift1.ok) {
+      expect(shift1.businessDate).toBe('2026-12-30');
+      expect(shift1.submittedAt.toISOString()).toBe(now.toJSDate().toISOString());
+    }
+
+    const shift3 = validateLiveShiftSubmission({
+      role: 'employee',
+      assignedShift: 3,
+      formOpenedDate: '2026-12-30',
+      businessDate: '2026-12-29',
+      now,
+    });
+    expect(shift3.ok).toBe(true);
+    if (shift3.ok) {
+      expect(shift3.assignedShift).toBe(3);
+      expect(shift3.businessDate).toBe('2026-12-29');
+    }
+
+    expect(
+      validateLiveShiftSubmission({
+        role: 'employee',
+        assignedShift: 2,
+        formOpenedDate: '2026-12-30',
+        now,
+      }).ok
+    ).toBe(false);
+  });
+
+  it('at 8:30 AM rejects a future shift 3 and keeps earlier shifts on the same date', () => {
+    const now = at(8, 30, 29);
     expect(
       validateLiveShiftSubmission({
         role: 'employee',
         assignedShift: 1,
-        formOpenedDate: '2026-12-24',
+        formOpenedDate: '2026-12-29',
         now,
       }).ok
     ).toBe(true);
     expect(
       validateLiveShiftSubmission({
         role: 'employee',
-        assignedShift: 3,
-        formOpenedDate: '2026-12-24',
+        assignedShift: 2,
+        formOpenedDate: '2026-12-29',
         now,
       }).ok
-    ).toBe(false);
+    ).toBe(true);
+    const future = validateLiveShiftSubmission({
+      role: 'employee',
+      assignedShift: 3,
+      formOpenedDate: '2026-12-29',
+      now,
+    });
+    expect(future.ok).toBe(false);
+    if (!future.ok) expect(future.error).toBe('error_shift_future');
+  });
+
+  it('does not silently reassign a mismatched business date', () => {
+    const result = validateLiveShiftSubmission({
+      role: 'employee',
+      assignedShift: 3,
+      formOpenedDate: '2026-12-30',
+      businessDate: '2026-12-30',
+      now: at(0, 15, 30),
+    });
+    expect(result.ok).toBe(false);
   });
 
   it('rejects a form that stayed open across midnight', () => {
@@ -112,6 +175,31 @@ describe('employee shift permissions', () => {
       now: at(9, 0),
     });
     expect(result.ok).toBe(false);
+  });
+});
+
+describe('business date attribution', () => {
+  it('maps shift 3 during shift 1 to the previous calendar date', () => {
+    expect(resolveLiveAssignedBusinessDate(3, at(0, 15, 30))).toBe('2026-12-29');
+    expect(resolveLiveAssignedBusinessDate(1, at(0, 15, 30))).toBe('2026-12-30');
+    expect(resolveLiveAssignedBusinessDate(3, at(16, 0, 29))).toBe('2026-12-29');
+  });
+
+  it('prefers a stored business date and otherwise falls back to the timestamp date', () => {
+    expect(
+      resolveStoredBusinessDate({ businessDate: '2026-12-29', checkInAtDate: '2026-12-30' })
+    ).toBe('2026-12-29');
+    expect(resolveStoredBusinessDate({ checkInAtDate: '2026-12-30' })).toBe('2026-12-30');
+  });
+
+  it('filters reporting rows by assigned business date', () => {
+    const rows = [
+      { date: '2026-12-29', id: 'overnight' },
+      { date: '2026-12-30', id: 'next-day' },
+    ];
+    expect(filterCheckinsByBusinessDateRange(rows, '2026-12-29', '2026-12-29')).toEqual([
+      { date: '2026-12-29', id: 'overnight' },
+    ]);
   });
 });
 

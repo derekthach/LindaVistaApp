@@ -68,6 +68,7 @@ export async function POST(request: NextRequest) {
     const now = Date.now();
     session.hardExpiresAt = now + sessionHardMsForRole(user.role);
     session.lastActivityAt = now;
+    delete session.shiftOverride;
     await session.save();
 
     const res = NextResponse.redirect(new URL(redirectPath, origin), 303);

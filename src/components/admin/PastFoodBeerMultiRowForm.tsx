@@ -11,6 +11,7 @@ import type { ItemOption } from '@/lib/checkins/items';
 import { validateSimpleCheckin } from '@/lib/checkins/validation';
 import type { LineItem } from '@/types';
 import { QuantitySoldInput } from '@/components/checkins/QuantitySoldInput';
+import FoodBeerItemRow from '@/components/checkins/FoodBeerItemRow';
 import PaymentSplitsEditor from '@/components/checkins/PaymentSplitsEditor';
 import {
   defaultPaymentSplitFormRow,
@@ -64,7 +65,7 @@ export default function PastFoodBeerMultiRowForm({
   const [state, formAction, isPending] = useActionState(submitAction, {});
 
   const [date, setDate] = useState('');
-  const [assignedShift, setAssignedShift] = useState<AssignedShift | ''>('');
+  const [assignedShift, setAssignedShift] = useState<AssignedShift>(1);
   const [staffName, setStaffName] = useState('');
   const [notes, setNotes] = useState('');
   const [receiptsCaptured, setReceiptsCaptured] = useState('');
@@ -344,88 +345,107 @@ export default function PastFoodBeerMultiRowForm({
           </div>
         </label>
 
-        <div>
+        <div className="food-beer-items food-beer-items--compact">
           <div style={{ fontSize: 12, color: '#6b7280', marginBottom: 8, fontWeight: 600 }}>{t('items')}</div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0 }}>
             {lineRows.map((row, index) => (
-              <div
+              <FoodBeerItemRow
                 key={index}
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: '1fr 1fr 1fr auto',
-                  gap: 8,
-                  alignItems: 'end',
-                }}
-              >
-                <label style={{ margin: 0, minWidth: 0 }}>
-                  <div style={{ fontSize: 12, color: '#6b7280', marginBottom: 4 }}>{t('item')}</div>
-                  <select
-                    value={row.itemId}
-                    onChange={(e) => handleItemSelect(index, e.target.value)}
-                    style={inputStyle}
-                  >
-                    <option value="">{t('item_select_placeholder')}</option>
-                    {itemOptions.map((opt) => (
-                      <option key={opt.id} value={opt.id}>
-                        {getItemLabel(opt)}
-                      </option>
-                    ))}
-                  </select>
-                  {submitAttempted && displayLineItemErrors[index]?.itemId && (
-                    <div style={{ fontSize: 12, color: '#b91c1c', marginTop: 4 }}>
-                      {msg(displayLineItemErrors[index].itemId!)}
+                item={
+                  <label>
+                    <div
+                      className="food-beer-item-label"
+                      style={{ fontSize: 12, color: '#6b7280' }}
+                    >
+                      {t('item')}
                     </div>
-                  )}
-                </label>
-                <label style={{ margin: 0, minWidth: 0 }}>
-                  <div style={{ fontSize: 12, color: '#6b7280', marginBottom: 4 }}>{t('quantity_sold')}</div>
-                  <QuantitySoldInput
-                    value={row.quantitySold}
-                    onChange={(n) => updateRow(index, 'quantitySold', n)}
-                    min={1}
-                    max={QUANTITY_MAX}
-                    style={inputStyle}
-                  />
-                  {submitAttempted && displayLineItemErrors[index]?.quantitySold && (
-                    <div style={{ fontSize: 12, color: '#b91c1c', marginTop: 4 }}>
-                      {msg(displayLineItemErrors[index].quantitySold!)}
+                    <select
+                      value={row.itemId}
+                      onChange={(e) => handleItemSelect(index, e.target.value)}
+                      style={inputStyle}
+                    >
+                      <option value="">{t('item_select_placeholder')}</option>
+                      {itemOptions.map((opt) => (
+                        <option key={opt.id} value={opt.id}>
+                          {getItemLabel(opt)}
+                        </option>
+                      ))}
+                    </select>
+                    {submitAttempted && displayLineItemErrors[index]?.itemId && (
+                      <div style={{ fontSize: 12, color: '#b91c1c', marginTop: 4 }}>
+                        {msg(displayLineItemErrors[index].itemId!)}
+                      </div>
+                    )}
+                  </label>
+                }
+                quantity={
+                  <label>
+                    <div
+                      className="food-beer-item-label"
+                      style={{ fontSize: 12, color: '#6b7280' }}
+                    >
+                      {t('quantity_sold')}
                     </div>
-                  )}
-                </label>
-                <label style={{ margin: 0, minWidth: 0 }}>
-                  <div style={{ fontSize: 12, color: '#6b7280', marginBottom: 4 }}>{t('amount_collected')}</div>
-                  <input
-                    type="number"
-                    min={0.01}
-                    step={0.01}
-                    max={ADMIN_PAST_ENTRY_PAYMENT_MAX}
-                    value={row.amountCollected === 0 ? '' : row.amountCollected}
-                    onChange={(e) =>
-                      updateRow(index, 'amountCollected', parseFloat(e.target.value) || 0)
-                    }
-                    style={inputStyle}
-                  />
-                  {submitAttempted && displayLineItemErrors[index]?.amountCollected && (
-                    <div style={{ fontSize: 12, color: '#b91c1c', marginTop: 4 }}>
-                      {msg(displayLineItemErrors[index].amountCollected!)}
+                    <QuantitySoldInput
+                      value={row.quantitySold}
+                      onChange={(n) => updateRow(index, 'quantitySold', n)}
+                      min={1}
+                      max={QUANTITY_MAX}
+                      style={inputStyle}
+                    />
+                    {submitAttempted && displayLineItemErrors[index]?.quantitySold && (
+                      <div style={{ fontSize: 12, color: '#b91c1c', marginTop: 4 }}>
+                        {msg(displayLineItemErrors[index].quantitySold!)}
+                      </div>
+                    )}
+                  </label>
+                }
+                amount={
+                  <label>
+                    <div
+                      className="food-beer-item-label"
+                      style={{ fontSize: 12, color: '#6b7280' }}
+                    >
+                      {t('amount_collected')}
                     </div>
-                  )}
-                </label>
-                <button
-                  type="button"
-                  onClick={() => removeRow(index)}
-                  disabled={lineRows.length <= 1}
-                  style={{
-                    padding: '8px 10px',
-                    borderRadius: 8,
-                    border: '1px solid #e5e7eb',
-                    fontSize: 13,
-                    background: lineRows.length <= 1 ? '#f3f4f6' : '#fff',
-                  }}
-                >
-                  {t('remove')}
-                </button>
-              </div>
+                    <input
+                      type="number"
+                      min={0.01}
+                      step={0.01}
+                      max={ADMIN_PAST_ENTRY_PAYMENT_MAX}
+                      value={row.amountCollected === 0 ? '' : row.amountCollected}
+                      onChange={(e) =>
+                        updateRow(index, 'amountCollected', parseFloat(e.target.value) || 0)
+                      }
+                      style={inputStyle}
+                    />
+                    {submitAttempted && displayLineItemErrors[index]?.amountCollected && (
+                      <div style={{ fontSize: 12, color: '#b91c1c', marginTop: 4 }}>
+                        {msg(displayLineItemErrors[index].amountCollected!)}
+                      </div>
+                    )}
+                  </label>
+                }
+                remove={
+                  <>
+                    <div className="food-beer-item-remove-spacer" aria-hidden="true" />
+                    <button
+                      type="button"
+                      onClick={() => removeRow(index)}
+                      disabled={lineRows.length <= 1}
+                      style={{
+                        padding: '8px 10px',
+                        borderRadius: 8,
+                        border: '1px solid #e5e7eb',
+                        fontSize: 13,
+                        background: lineRows.length <= 1 ? '#f3f4f6' : '#fff',
+                      }}
+                    >
+                      {t('remove')}
+                    </button>
+                  </>
+                }
+              />
             ))}
           </div>
           <button

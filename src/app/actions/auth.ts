@@ -32,6 +32,7 @@ export async function loginAction(formData: FormData) {
   const now = Date.now();
   session.hardExpiresAt = now + sessionHardMsForRole(user.role);
   session.lastActivityAt = now;
+  delete session.shiftOverride;
   await session.save();
 
   if (user.mustChangePassword) {
